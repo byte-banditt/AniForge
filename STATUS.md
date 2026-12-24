@@ -21,3 +21,48 @@ Updated 25 December 2026. Words used here: **works** (run for real), **failed**,
 | Project format, shot plan format, checks | Works, waiting for the Windows side to review `aniforge/shared/CONTRACT.md` |
 | Sample job, with a test tone instead of a voice | Works on the Mac, untested on Windows |
 | Catalogue | 20 moves and 12 cameras named. Clip, length, contact and reach are empty until the Windows side measures them |
+
+## GL One spoken line, Mac side
+
+| Item | Result |
+|---|---|
+| Shouted Hindi line with mouth shapes, made from the app window | Works. 1.9 seconds, Saaras heard every word |
+| All 8 film lines with Flash, as a job folder | Works. Every word check passed and every line fits its shot. The folder is `local/first_cut/last-gate/render`, which Git ignores, so copy it to the Windows laptop by hand |
+| Mouth shapes on a face | Untested. Needs the renderer |
+
+These are first takes with the default voices. Nobody has listened to them, and no Hindi or Marathi speaker has checked the lines.
+
+## G2 Joining
+
+| Item | Result |
+|---|---|
+| The app starts Blender, shows progress, reports the reason of a failure, stops it | Works on the Mac with a stand-in renderer that draws a cube |
+| The real renderer, `aniforge/blender/render_job.py` | Not here yet |
+
+## G3 Characters, G4 Story and retake
+
+| Item | Result |
+|---|---|
+| Window with Idea, Characters, Shots, Export and Settings | Works on the Mac. Tested without a screen, and opened once as a real window. Nobody has used it by hand |
+| Recorded idea to script, voices, characters and job | Works with a machine voice as the recording: 14 seconds and 0.70 credits for a film of 23 seconds |
+| Sarvam 105B writes a valid script | 9 of 10 ideas. The tenth was 0.4 seconds too long. The app now shortens silent shots in that case. The ten ideas have not been run again since |
+| "Make this shot angrier" | Works. The line becomes angry, but the camera and strength stayed the same |
+| Undo, versions of a line, a longer shot for longer speech | Works |
+| Character parts from a description | Works. Wishes that are not in the list, such as a spear, are reported |
+| Import of `.vrm` | Works with small files made by the tests. Untested with a real character |
+| Recording with the microphone | Untested |
+| Character pictures, stills, preview, final video | Untested. Needs the renderer |
+| The app on Windows | Untested |
+
+**Problem found and fixed: 105B answers were cut off.** The JSON schema only limited what it could write, and the model was never shown it. With the schema in the text, 42 of 42 answers were complete.
+
+## Credits
+
+9.6 of 700 used, counted by the app from the price list. Not yet compared with the Sarvam dashboard.
+
+## Waiting for people
+
+- Windows side: review `aniforge/shared/CONTRACT.md`, measure the moves, write the renderer.
+- Owner: preview model ID, tags, voices and price in `preview.local.json`, and approval of the downloads (VRM add-on, CC0 models, moves).
+- Listeners: the pilot clips and the first cut. Reviewers for the Hindi and Marathi lines.
+- Owner: a licence for this code, and approval before anything is pushed.

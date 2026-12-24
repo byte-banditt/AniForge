@@ -113,7 +113,7 @@ def save(folder, project):
 
 def main():
     film = formats.new_project("The Last Gate", seed=20261225)
-    film.update(max_seconds=45.0, characters=[TARA, RUDRA], lines=[line(n) for n in range(1, 9)], shots=FILM,
+    film.update(max_seconds=45.0, main_film=True, characters=[TARA, RUDRA], lines=[line(n) for n in range(1, 9)], shots=FILM,
                 idea="A stone courtyard in heavy rain. Tara guards a gate. Rudra, her old teacher, has come to break it. He was testing her all along.")
     save(SHARED / "last_gate", film)
 

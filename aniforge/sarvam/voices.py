@@ -54,7 +54,11 @@ class Preview(VoiceModel):
         missing = [d for d in CATALOGUE["directions"] if d not in data["directions"]] + [s for s in CATALOGUE["sounds"] if s not in data["sounds"]]
         if missing:
             raise ValueError(f"preview.local.json has no entry for: {', '.join(missing)}")
-        super().__init__("Sarvam's latest TTS model", data["model"], float(data["credits_per_1000_characters"]), data["voices"])
+        # Projects and reports only ever see voice_1, voice_2 and so on. The real names stay in this file.
+        self._real = {f"voice_{n}": name for n, name in enumerate(dict.fromkeys(v for names in data["voices"].values() for v in names), 1)}
+        public = {name: alias for alias, name in self._real.items()}
+        voices = {language: [public[v] for v in names] for language, names in data["voices"].items()}
+        super().__init__("Sarvam's latest TTS model", data["model"], float(data["credits_per_1000_characters"]), voices)
         self.directions, self.sounds = data["directions"], data["sounds"]
         self.extra_parameters = data.get("extra_parameters", {})
         self.private_strings = [data["model"], *data.get("secret_strings", [])]
@@ -63,7 +67,7 @@ class Preview(VoiceModel):
         """Tags carry the direction. The strength only acts on face, body and camera with this model."""
         if sound:
             text = self.sounds[sound].replace("{text}", text)
-        return {"text": self.directions[direction].replace("{text}", text), "language_code": language, "speaker": speaker, "model": self.model}
+        return {"text": self.directions[direction].replace("{text}", text), "language_code": language, "speaker": self._real[speaker], "model": self.model}
 
 
 def load_voice_model(name):

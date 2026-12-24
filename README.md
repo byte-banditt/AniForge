@@ -1,0 +1,86 @@
+# AniForge
+
+Speak an idea in an Indian language. Sarvam writes and voices a short anime scene, and Blender draws it on your own computer.
+
+AniForge is a desktop app for Mac and Windows. You can change every line, voice, move and camera, and only the shots you changed are rendered again.
+
+> **State of this copy:** the app, the script, the voices and the mouth shapes work. The renderer (`aniforge/blender/`) is not in this copy yet, so it cannot make pictures or video. [STATUS.md](STATUS.md) lists what works, what failed and what is untested.
+
+## Set up
+
+You need Python 3.11 or newer, [Blender 5.3.1](https://www.blender.org/download/) and a [Sarvam](https://www.sarvam.ai/) API key. The samples open without a key.
+
+Mac:
+
+```bash
+python3 -m venv .venv
+.venv/bin/pip install -e .
+.venv/bin/python -m aniforge.app
+```
+
+Windows:
+
+```bash
+py -3 -m venv .venv
+.venv\Scripts\pip install -e .
+.venv\Scripts\python -m aniforge.app
+```
+
+Then open **Settings** in the app, save your API key and check that Blender was found. The key is kept in a `.env` file in this folder, which Git ignores.
+
+## Use
+
+1. **Idea.** Speak or type. Sarvam writes a script and a shot list.
+2. **Characters.** Describe a character to choose parts, then change them by hand. Or import a `.vrm` file whose licence allows it.
+3. **Shots.** Change words, direction, camera, moves and effects. You can also ask for a change, such as "make this shot angrier". You see it before it is applied.
+4. **Export.** Render a fast preview, then the final 1080p video.
+
+**File > Open The Last Gate** opens our own film as an example. Your projects are saved in `AniForge` in your home folder.
+
+## Sarvam models
+
+| Model | Job |
+|---|---|
+| Saaras v4 | Writes down spoken ideas and changes, and checks the words of every made voice |
+| Sarvam 105B | Writes the script and shots, chooses character parts, proposes changes |
+| Bulbul v4 Flash, or Sarvam's latest TTS model | Speaks the lines |
+
+The app stops at 700 credits. It counts them from the public price list, so compare the number with your Sarvam dashboard.
+
+## Privacy and safety
+
+- Sent to Sarvam: your recordings, ideas, scripts, character descriptions, and the made voices when their words are checked.
+- Characters, pictures and videos stay on your computer.
+- All voices are AI-generated.
+- The app never runs code written by a model. Answers are checked against fixed lists before they are used.
+- Blender always starts with automatic scripts disabled. `.blend` files are refused, because they can contain scripts.
+
+## For developers
+
+```bash
+.venv/bin/pip install -e ".[dev]"
+.venv/bin/python -m pytest
+git config core.hooksPath tools/hooks
+```
+
+The tests spend no credits. `tests/test_blender.py` starts the real Blender. The Git hook looks for keys and private names before every push.
+
+| Folder | Content |
+|---|---|
+| `aniforge/shared/` | Project format, checks, job folder. [CONTRACT.md](aniforge/shared/CONTRACT.md) describes what the renderer receives and returns |
+| `aniforge/app/` | The desktop app |
+| `aniforge/sarvam/` | Sarvam requests, credit limit, script writing |
+| `aniforge/voice/` | Voice versions, word check, mouth shapes |
+| `aniforge/lab/` | The voice test |
+
+## Licences
+
+No licence has been chosen for this code yet.
+
+| Used | Licence |
+|---|---|
+| Qt for Python (PySide6) | LGPL 3.0 |
+| NumPy | BSD 3-Clause |
+| pytest, for tests only | MIT |
+| sarvamai | See its package page |
+| Blender, installed separately | GPL |

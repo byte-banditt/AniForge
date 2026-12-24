@@ -88,8 +88,14 @@ class Sarvam:
     # --- Sarvam 105B: writing and directing ---
 
     def write(self, messages, name, schema, max_tokens, purpose="app"):
-        """Ask for an answer in a fixed JSON format. The caller still checks the content."""
-        size = sum(len(m["content"].encode()) for m in messages) + len(json.dumps(schema))
+        """Ask for an answer in a fixed JSON format. The caller still checks the content.
+
+        The format only limits what 105B can write, it does not tell the model what is expected.
+        Without the schema in the text, answers often got stuck and were cut off.
+        """
+        first, *rest = messages
+        messages = [{**first, "content": f"{first['content']}\n\nAnswer with one JSON object that follows this JSON schema:\n{json.dumps(schema)}"}, *rest]
+        size = sum(len(m["content"].encode()) for m in messages)
         worst = size / 2 * WRITE_IN_PER_MILLION / 1e6 + max_tokens * WRITE_OUT_PER_MILLION / 1e6
 
         def send(settle):

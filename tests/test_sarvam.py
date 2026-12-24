@@ -116,14 +116,17 @@ def test_speak_with_flash_sends_no_tags(make, tmp_path):
 def test_preview_model_stays_private(make, tmp_path):
     config = json.loads((Path(__file__).parents[1] / "preview.local.example.json").read_text(encoding="utf-8"))
     config["model"], config["directions"]["shout"], config["sounds"]["cough"] = "hidden-model-x", "<loud>{text}", "{text}<cough>"
+    config["voices"] = {"hi-IN": ["hidden-voice"]}
     (tmp_path / "p.json").write_text(json.dumps(config))
     voice = Preview(tmp_path / "p.json")
-    used = make(voice=voice).speak("वार", "hi-IN", "v", "shout", "cough", path=tmp_path / "a.wav")
+    used = make(voice=voice).speak("वार", "hi-IN", "voice_1", "shout", "cough", path=tmp_path / "a.wav")
     assert "hidden-model-x" not in json.dumps(used) and "hidden-model-x" not in (tmp_path / "ledger.jsonl").read_text()
-    assert voice.request("वार", "hi-IN", "v", "shout", "cough", 1)["text"] == "<loud>वार<cough>"
+    assert "hidden-voice" not in json.dumps(used) and voice.voices == {"hi-IN": ["voice_1"]}
+    request = voice.request("वार", "hi-IN", "voice_1", "shout", "cough", 1)
+    assert request["text"] == "<loud>वार<cough>" and request["speaker"] == "hidden-voice"
     broken = make(voice=voice, error=ApiError(status_code=400, body={"error": {"message": "no access to hidden-model-x for secret-key"}}))
     with pytest.raises(SarvamError) as caught:
-        broken.speak("वार", "hi-IN", "v", "shout", path=tmp_path / "a.wav")
+        broken.speak("वार", "hi-IN", "voice_1", "shout", path=tmp_path / "a.wav")
     assert "hidden" not in str(caught.value) and "secret-key" not in str(caught.value) and caught.value.__cause__ is None
 
 
@@ -173,6 +176,21 @@ def test_places_match_the_shape_of_the_film():
     assert director._places([f"line_0{n}" for n in range(1, 5)], True, False) == SLOTS
     assert director._places(["line_01"], True, False) == ["opening", "line_01", "fight_1", "fight_2", "final_fight"]
     assert director._places(["line_01", "line_02"], False, True) == ["opening", "line_01", "line_02"]
+
+
+def test_a_film_that_is_a_little_too_long_loses_time_in_silent_shots(make):
+    long = raw_shots(**{slot: {"seconds": 3} for slot in ("opening", "fight_1", "fight_2", "final_fight")})
+    spoken = 4 * 2.0
+    script = director.write_script(make(STORY, HINDI, MARATHI, long), "idea", spoken + 8)
+    assert sum(s["seconds"] for s in script["shots"]) <= spoken + 8 and all(s["seconds"] >= 1.5 for s in script["shots"])
+    with pytest.raises(director.PlanError, match="The limit is 13"):
+        director.write_script(make(STORY, HINDI, MARATHI, long, long), "idea", spoken + 5)
+
+
+def test_the_model_is_shown_the_format(make):
+    sarvam = make(STORY, HINDI, MARATHI, raw_shots())
+    director.write_script(sarvam, "idea")
+    assert all('"properties"' in request["messages"][0]["content"] for request in sarvam._sdk.sent)
 
 
 def test_a_bad_answer_gets_one_more_try_with_the_problems(make):

@@ -4,6 +4,7 @@ The model only picks IDs from the catalogue. Its answer is data: it is checked, 
 """
 
 import json
+import math
 import re
 import unicodedata
 
@@ -121,6 +122,20 @@ def speaking_seconds(text):
     return round(min(formats.MAX_SHOT, max(2.0, len(text.split()) * 0.4 + 1.2)), 2)
 
 
+def _fit(shots, max_seconds):
+    """Shorten the shots without speech, evenly and never below 1.5 seconds, when the film is a little too long."""
+    silent = [shot for shot in shots if not shot["line"]]
+    over = sum(shot["seconds"] for shot in shots) - max_seconds
+    spare = sum(max(0, shot["seconds"] - 1.5) for shot in silent)
+    if 0 < over <= spare:
+        for shot in silent:
+            old = shot["seconds"]
+            shot["seconds"] = math.floor((old - max(0, old - 1.5) * over / spare) * 100) / 100
+            for action in shot["actions"]:
+                action["start"] = round(action["start"] * shot["seconds"] / old, 2)
+    return shots
+
+
 def write_script(sarvam, idea, max_seconds=30.0, languages=("hi-IN", "mr-IN")):
     """Story in English, then the words in one language at a time, then the shots.
 
@@ -139,9 +154,9 @@ def write_script(sarvam, idea, max_seconds=30.0, languages=("hi-IN", "mr-IN")):
         story = {"title": answer["title"], "story": answer["story"], "characters": characters, "lines": lines}
         return story, formats.check_characters(characters) + formats.check_lines(lines, [c["id"] for c in characters])
 
-    story = _ask(sarvam, "story", formats.story_schema(len(languages), max(1, most - 2), most), [
+    story = _ask(sarvam, "story", formats.story_schema(len(languages), max(1, most - 1), most), [
         {"role": "system", "content": WRITER_RULES},
-        {"role": "user", "content": f"Write {len(languages)} character(s) and {max(1, most - 2)} to {most} lines.\nThe idea:\n{idea}"}], build_story, 1200)
+        {"role": "user", "content": f"Write {len(languages)} character(s) and {max(1, most - 1)} to {most} lines.\nThe idea:\n{idea}"}], build_story, 1200)
     characters, lines = story["characters"], story["lines"]
 
     for person in characters:
@@ -165,6 +180,7 @@ def write_script(sarvam, idea, max_seconds=30.0, languages=("hi-IN", "mr-IN")):
             shots.append(_shot(answer[slot], f"shot_{number:02}", people, line and line["id"], **more))
             if "fight" in slot and not any(action["target"] for action in shots[-1]["actions"]):
                 problems.append(f"{slot}: this shot needs an attack.")
+        shots = _fit(shots, max_seconds)
         return {**script, "shots": shots}, problems + formats.check_shots(shots, ids, people, max_seconds)
 
     listing = "\n".join(f"{slot}: {by_id[slot]['who']} says, {by_id[slot]['direction']}: {by_id[slot]['meaning']}" if slot in by_id else slot for slot in slots)

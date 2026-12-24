@@ -1,0 +1,257 @@
+"""Drives the real window without a screen. Sarvam and Blender are stand-ins, and nothing is spent."""
+
+import json
+import os
+import stat
+import sys
+import time
+
+import pytest
+
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+from PySide6.QtWidgets import QApplication, QMessageBox  # noqa: E402
+
+from aniforge import config  # noqa: E402
+from aniforge.app import blender as launcher  # noqa: E402
+from aniforge.app import recorder  # noqa: E402
+from aniforge.app.store import Store  # noqa: E402
+from aniforge.app.ui import choose  # noqa: E402
+from aniforge.app.window import SAMPLES, Window  # noqa: E402
+from aniforge.sarvam import director  # noqa: E402
+from aniforge.sarvam.voices import Flash  # noqa: E402
+from aniforge.shared import formats  # noqa: E402
+
+from test_app_logic import vrm_file  # noqa: E402
+
+WAV = (SAMPLES / "sample_project/audio/line_04_test_tone.wav").read_bytes()
+
+
+class FakeSarvam:
+    voice = Flash()
+
+    def speak(self, text, language, speaker, direction, sound, strength, path, purpose):
+        path.parent.mkdir(exist_ok=True)
+        path.write_bytes(WAV)
+        return {"model": self.voice.name, "speaker": speaker, "seconds": 1.9, "settings": {}}
+
+    def listen(self, path, language="unknown", purpose="app"):
+        return "तो देखिए मैंने क्या सीखा", language
+
+
+@pytest.fixture(scope="session")
+def qt():
+    return QApplication.instance() or QApplication([])
+
+
+@pytest.fixture
+def window(qt, tmp_path, monkeypatch):
+    (tmp_path / "private").mkdir()
+    for name in ("LOCAL", "ENV_FILE", "SETTINGS_FILE", "LEDGER_FILE", "PREVIEW_FILE"):
+        monkeypatch.setattr(config, name, tmp_path / "private" / name.lower())
+    monkeypatch.delenv(config.KEY_NAME, raising=False)
+    made = Window(Store.copy_of(SAMPLES / "sample_project", tmp_path / "home"), tmp_path / "home")
+    made.failures = []
+    monkeypatch.setattr(made, "fail", lambda error: made.failures.append(str(error)))
+    made._sarvam = FakeSarvam()
+    made.show()
+    yield made
+    made.close()
+
+
+def wait(qt, window, seconds=20):
+    end = time.time() + seconds
+    while window.worker.busy and time.time() < end:
+        qt.processEvents()
+        time.sleep(0.005)
+    assert not window.worker.busy
+    qt.processEvents()
+
+
+def shots(window, shot_id):
+    window.show_page("Shots")
+    page = window.pages["Shots"]
+    page.list.setCurrentRow([s["id"] for s in window.store.project["shots"]].index(shot_id))
+    return page
+
+
+def test_every_screen_opens_with_and_without_a_project(qt, window):
+    for _ in range(2):
+        for name in window.pages:
+            window.show_page(name)
+            qt.processEvents()
+        window.open_store(Store)
+    assert window.failures == [] and window.store.folder is None  # looking around creates no files
+
+
+def test_whisper_to_shout_changes_voice_face_and_camera_of_one_shot(qt, window):
+    before = {s["id"]: s["key"] for s in window.store.build("final")["shots"]}
+    page = shots(window, "shot_03")
+    choose(page.direction, "shout")
+    page.push_direction()
+    shot, line = window.store.shot("shot_03"), window.store.line("line_02")
+    assert (line["direction"], line["take"], shot["camera"]) == ("shout", None, "snap_zoom") and "shake_strong" in shot["effects"]
+    page.retake()
+    wait(qt, window)
+    assert window.failures == [] and window.store.line("line_02")["take"] and page.takes.count() == 1
+    after = {s["id"]: s["key"] for s in window.store.build("final")["shots"]}
+    assert [s for s in before if before[s] != after[s]] == ["shot_03"]
+    window.undo_action.trigger()
+    window.undo_action.trigger()
+    assert {s["id"]: s["key"] for s in window.store.build("final")["shots"]} == before
+
+
+def test_editing_the_picture(qt, window):
+    page = shots(window, "shot_08")
+    page.seconds.setValue(4)
+    page.effects["dust"].click()
+    page.add_action()
+    page.change_action(1, who="rudra", move="punch_heavy")
+    page.move_action(1, 1.5)
+    shot = window.store.shot("shot_08")
+    assert shot["seconds"] == 4 and "dust" in shot["effects"] and shot["actions"][1] == {"who": "rudra", "move": "punch_heavy", "start": 1.5, "target": "tara"}
+    assert window.store.problems() == [] and page.line_panel.isHidden()
+    page.move_action(1, 7)
+    assert "start must be" in page.problems.text() and not page.problems.isHidden()
+    page.remove_action(1)
+    assert page.problems.isHidden()
+
+
+def test_too_long_speech_offers_a_longer_shot(qt, window):
+    page = shots(window, "shot_05")
+    page.seconds.setValue(1.5)
+    assert not page.lengthen.isHidden() and "too short" in page.problems.text()
+    page.make_longer()
+    assert page.lengthen.isHidden() and window.store.problems() == []
+
+
+def test_added_and_deleted_shots(qt, window):
+    page = shots(window, "shot_03")
+    page.add_shot()
+    assert [s["id"] for s in window.store.project["shots"]] == ["shot_03", "shot_01", "shot_05", "shot_08"] and page.selected == "shot_01"
+    assert window.store.problems() == []
+    shots(window, "shot_05").delete_shot()
+    assert window.store.line("line_04") is None and window.store.problems() == []
+
+
+def test_proposed_change_waits_for_approval(qt, window, monkeypatch):
+    page, project = shots(window, "shot_03"), window.store.project
+    edit = {"summary": "Louder", "shot": {**formats.full_shot(window.store.shot("shot_03")), "strength": 1.0},
+            "new_line": {"direction": "shout", "sound": None, "meaning": "m", "text": "नहीं!"}}
+    monkeypatch.setattr(director, "propose_edit", lambda *a: edit)
+    answers = iter([False, True])
+    monkeypatch.setattr(page, "approve", lambda *a: next(answers))
+    page.wish.setText("louder")
+    page.ask()
+    wait(qt, window)
+    assert window.store.project is project
+    page.ask()
+    wait(qt, window)
+    assert window.store.line("line_02")["text"] == "नहीं!" and window.store.shot("shot_03")["strength"] == 1.0
+
+
+def test_idea_to_script(qt, window, monkeypatch):
+    film = json.loads((SAMPLES / "last_gate/project.json").read_text(encoding="utf-8"))
+    script = {k: film[k] for k in ("title", "characters", "lines", "shots")}
+    monkeypatch.setattr(director, "write_script", lambda *a: script)
+    monkeypatch.setattr(QMessageBox, "question", lambda *a: QMessageBox.StandardButton.Yes)
+    window.show_page("Idea")
+    page = window.pages["Idea"]
+    page.length.setValue(45)
+    page.heard("एक लड़ाई")
+    page.start()
+    wait(qt, window)
+    assert window.store.project["title"] == "The Last Gate" and window.store.problems() == [] and "एक लड़ाई" in window.store.project["idea"]
+    assert window.store.project["characters"][0]["source"]  # Tara keeps the look she already had
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="the stand-in for Blender is a shell script")
+def test_missing_voices_then_a_video(qt, window, monkeypatch, tmp_path):
+    window.store.apply({**window.store.project, "lines": [{**l, "take": None} for l in window.store.project["lines"]]})
+    window.show_page("Export")
+    page = window.pages["Export"]
+    assert not page.preview.isEnabled()
+    page.speak_all()
+    wait(qt, window)
+    assert window.store.lines_without_voice() == [] and page.preview.isEnabled()
+
+    fake = tmp_path / "blender"
+    (tmp_path / "fake.py").write_text("""
+import json, sys
+from pathlib import Path
+folder = Path(sys.argv[-1]); job = json.loads((folder / "job.json").read_text(encoding="utf-8"))
+print("noise from Blender")
+for shot in job["shots"]:
+    print("ANIFORGE " + json.dumps({"event": "shot_done", "shot": shot["id"], "reused": False}), flush=True)
+(folder / "out" / job["mode"]).mkdir(parents=True); (folder / "out" / job["mode"] / "film.mp4").write_bytes(b"x")
+""")
+    fake.write_text(f'#!/bin/sh\nexec "{sys.executable}" "{tmp_path}/fake.py" "$@"\n')
+    fake.chmod(fake.stat().st_mode | stat.S_IXUSR)
+    config.save_settings(blender=str(fake))
+    monkeypatch.setattr(launcher.Blender.__init__, "__defaults__", (fake,))
+    page.render_film("preview")
+    wait(qt, window)
+    assert window.failures == [] and page.film.is_file() and page.bar.value() == page.bar.maximum() == 204
+
+
+@pytest.mark.skipif(launcher.RENDER_SCRIPT.is_file(), reason="the renderer has arrived")
+def test_without_the_renderer_the_reason_is_shown(qt, window, monkeypatch, tmp_path):
+    (tmp_path / "blender").write_text("")
+    config.save_settings(blender=str(tmp_path / "blender"))
+    window.show_page("Export")
+    window.pages["Export"].render_film("preview")
+    wait(qt, window)
+    assert "Windows side" in window.failures[0]
+
+
+def test_character_parts_and_import(qt, window, monkeypatch, tmp_path):
+    window.show_page("Characters")
+    card = window.pages["Characters"].cards["tara"]
+    parts = {**window.store.project["characters"][0]["source"]["parts"], "hair_colour": "#112233"}
+    monkeypatch.setattr(director, "choose_parts", lambda *a: {"parts": parts, "not_available": [{"asked": "wings", "nearest": "cape"}]})
+    card.description.setPlainText("wings")
+    card.ask()
+    wait(qt, window)
+    assert card.character["source"]["parts"]["hair_colour"] == "#112233" and "wings" in card.missing.text()
+    card.pieces["cape"].click()
+    assert "cape" in card.character["source"]["parts"]["pieces"]
+
+    good = {"VRMC_vrm": {"meta": {"name": "Mira"}, "humanoid": {"humanBones": {b: {} for b in __import__("aniforge.app.vrm", fromlist=["x"]).BONES}}}}
+    model = vrm_file(tmp_path / "m.vrm", good)
+    monkeypatch.setattr(QMessageBox, "exec", lambda self: QMessageBox.StandardButton.No)
+    card.import_path(model)
+    assert card.character["source"]["type"] == "maker"  # the licence was not confirmed
+    monkeypatch.setattr(QMessageBox, "exec", lambda self: QMessageBox.StandardButton.Yes)
+    card.import_path(model)
+    assert card.character["source"]["type"] == "vrm" and window.store.problems() == [] and window.store.build("preview")
+    card.import_path(tmp_path / "x.blend")
+    assert "scripts" in window.failures[0]
+
+
+def test_settings(qt, window):
+    window.show_page("Settings")
+    page = window.pages["Settings"]
+    assert "No key yet" in page.key_state.text()
+    page.key.setText("test-key")
+    page.save_key()
+    assert config.api_key() == "test-key" and page.key.text() == "" and "saved" in page.key_state.text()
+    choose(page.voice, "preview")
+    page.pick_voice()
+    assert "preview.local.json" in window.failures[0] and page.voice.currentData() == "flash"
+
+
+def test_one_task_at_a_time_and_errors_come_back(qt, window):
+    def slow(tell):
+        time.sleep(0.1)
+        raise RuntimeError("no luck")
+    assert window.run("Slow", slow, print) and not window.run("Second", slow, print)
+    assert "Wait" in window.message.text()
+    wait(qt, window)
+    assert window.failures == ["no luck"]
+
+
+def test_recording_checks(tmp_path):
+    with pytest.raises(RuntimeError, match="too short"):
+        recorder.save(b"\1\1" * 100, tmp_path / "a.wav")
+    with pytest.raises(RuntimeError, match="microphone"):
+        recorder.save(b"\0\0" * recorder.RATE, tmp_path / "a.wav")
+    assert recorder.save(b"\0\x10" * recorder.RATE * 40, tmp_path / "a.wav").stat().st_size == recorder.MAX_SECONDS * recorder.RATE * 2 + 44
