@@ -45,20 +45,21 @@ These are first takes with the default voices. Nobody has listened to them, and 
 |---|---|
 | Window with Idea, Characters, Shots, Export and Settings | Works on the Mac. Tested without a screen, and opened once as a real window. Nobody has used it by hand |
 | Recorded idea to script, voices, characters and job | Works with a machine voice as the recording: 14 seconds and 0.70 credits for a film of 23 seconds |
-| Sarvam 105B writes a valid script | 9 of 10 ideas. The tenth was 0.4 seconds too long. The app now shortens silent shots in that case. The ten ideas have not been run again since |
+| Sarvam 105B writes a valid script | 10 of 10 ideas, 2.6 to 5.1 seconds each. Nobody has judged the stories |
 | "Make this shot angrier" | Works. The line becomes angry, but the camera and strength stayed the same |
 | Undo, versions of a line, a longer shot for longer speech | Works |
 | Character parts from a description | Works. Wishes that are not in the list, such as a spear, are reported |
 | Import of `.vrm` | Works with small files made by the tests. Untested with a real character |
 | Recording with the microphone | Untested |
 | Character pictures, stills, preview, final video | Untested. Needs the renderer |
+| Install from the README | Works on this Mac in a fresh copy, all 102 tests passed. Untested on another Mac |
 | The app on Windows | Untested |
 
-**Problem found and fixed: 105B answers were cut off.** The JSON schema only limited what it could write, and the model was never shown it. With the schema in the text, 42 of 42 answers were complete.
+**Problem found and mostly fixed: 105B answers were cut off.** The JSON schema only limited what it could write, and the model was never shown it. With the schema in the text, 84 of 85 answers were complete. The app asks again when one is cut off, and that worked for the other one.
 
 ## Credits
 
-9.6 of 700 used, counted by the app from the price list. Not yet compared with the Sarvam dashboard.
+10.6 of 700 used, counted by the app from the price list. Not yet compared with the Sarvam dashboard.
 
 ## Waiting for people
 
