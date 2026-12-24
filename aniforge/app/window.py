@@ -110,7 +110,7 @@ class Window(QMainWindow):
             return self.say_busy()
         try:
             store = make()
-        except (OSError, ValueError, AttributeError) as error:
+        except (OSError, ValueError) as error:
             return self.fail(f"This project could not be opened. {error}")
         self.store = store
         self.pages["Characters"].missing.clear()

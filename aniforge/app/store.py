@@ -9,7 +9,7 @@ from pathlib import Path
 
 from ..config import write_json
 from ..shared import formats
-from ..shared.formats import FPS
+from ..shared.formats import COLOUR, FPS, SAFE_FILE, is_id, is_number
 from ..shared.job import build_job
 from ..voice.takes import MAX_TAKES, said
 
@@ -17,12 +17,79 @@ HOME = Path.home() / "AniForge"
 KEEP_UNDO = 100
 
 
+def _text(value):
+    return isinstance(value, str)
+
+
+def _number(value):
+    return is_number(value) and abs(value) < 1e6
+
+
+def _file(value):
+    return _text(value) and SAFE_FILE.fullmatch(value) is not None
+
+
+def _colour(value):
+    return _text(value) and COLOUR.fullmatch(value) is not None
+
+
+# What a project file must look like before any screen shows it. "?" marks a field that may be missing,
+# and (shape,) one that may be null.
+# IDs become file names, so a project from somebody else must not smuggle a path in here.
+# Everything else, such as an unknown move or a shot that is too long, opens and is listed for the user to correct.
+_MENU = formats.CATALOGUE["parts"]
+_PARTS = {"body?": _text, "hair?": _text, "outfit?": _text, "pieces?": [_text],
+          **{f"{name}?": _number for name in _MENU["sliders"]}, **{f"{name}?": _colour for name in _MENU["colours"]}}
+_SOURCE = {"type": _text, "parts?": _PARTS, "file?": _file, "name?": (_text,), "licence?": [[_text]], "missing_faces?": [_text]}
+_TAKE = {"id": _text, "file": _file, "mouth": _file, "seconds": _number, "check?": ({},)}
+_ACTION = {"who": is_id, "move": _text, "start": _number, "target?": (is_id,)}
+PROJECT = {
+    "title": _text, "seed": lambda value: type(value) is int, "max_seconds": _number, "idea": _text,
+    "characters": [{"id": is_id, "name": _text, "language": _text, "description?": _text, "voices?": {}, "source?": (_SOURCE,)}],
+    "lines": [{"id": is_id, "who": is_id, "direction": _text, "sound": (_text,), "text": _text, "meaning": _text,
+               "takes?": [_TAKE], "take?": (_text,)}],
+    "shots": [{"id": is_id, "seconds": _number, "camera": _text, "line?": (is_id,), "line_start?": _number, "strength?": _number,
+               "actions?": [_ACTION], "effects?": [_text]}],
+}
+
+
+def _wrong(value, shape):
+    """The place of the first thing that does not fit the shape, or None if everything fits."""
+    if isinstance(shape, tuple):
+        return None if value is None else _wrong(value, shape[0])
+    if isinstance(shape, dict):
+        if not isinstance(value, dict):
+            return ()
+        missing = next((name for name in shape if not name.endswith("?") and name not in value), None)
+        if missing:
+            return (missing,)
+        parts = [(name.rstrip("?"), value[name.rstrip("?")], inner) for name, inner in shape.items() if name.rstrip("?") in value]
+    elif isinstance(shape, list):
+        if not isinstance(value, list):
+            return ()
+        parts = [(number, item, shape[0]) for number, item in enumerate(value, 1)]
+    else:
+        return None if shape(value) else ()
+    return next(((name, *place) for name, item, inner in parts if (place := _wrong(item, inner)) is not None), None)
+
+
+def _read(folder):
+    try:
+        project = json.loads((folder / "project.json").read_text(encoding="utf-8"))
+    except (ValueError, RecursionError):
+        raise ValueError("Its project.json is damaged.") from None
+    if not isinstance(project, dict) or project.get("format") != "aniforge.project" or project.get("version") != 1:
+        raise ValueError("This folder does not hold an AniForge project.")
+    place = _wrong(project, PROJECT)
+    if place is not None:
+        raise ValueError(f"Its project.json is damaged at: {', '.join(map(str, place))}.")
+    return project
+
+
 class Store:
     def __init__(self, folder=None):
         self.folder = Path(folder) if folder else None
-        self.project = json.loads((self.folder / "project.json").read_text(encoding="utf-8")) if folder else formats.new_project(seed=uuid.uuid4().int % 2**31)
-        if self.project.get("format") != "aniforge.project" or self.project.get("version") != 1:
-            raise ValueError("This folder does not hold an AniForge project.")
+        self.project = _read(self.folder) if folder else formats.new_project(seed=uuid.uuid4().int % 2**31)
         self._undo, self._redo = [], []
 
     @classmethod

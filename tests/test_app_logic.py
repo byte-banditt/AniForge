@@ -157,3 +157,31 @@ def test_unsafe_or_broken_imports_are_refused(tmp_path):
         vrm.inspect(vrm_file(tmp_path / "half.vrm", {"VRM": {"meta": None}}))
     with pytest.raises(vrm.VrmError, match="damaged"):
         vrm.inspect(vrm_file(tmp_path / "deep.vrm", None, b"[" * 100000))
+
+
+@pytest.mark.parametrize("place, value", [
+    (("title",), None), (("shots",), "x"), (("characters", 0, "id"), "../../elsewhere"), (("lines", 0, "id"), "../x"),
+    (("lines", 0, "takes", 0, "file"), "../../../etc/passwd"), (("lines", 0, "takes", 0, "seconds"), float("nan")),
+    (("characters", 0, "source", "parts", "hair_colour"), "red; image: url(x)"), (("shots", 0, "actions", 0, "start"), 1e99),
+])
+def test_a_damaged_project_is_refused_and_the_place_is_named(tmp_path, place, value):
+    project = json.loads((SHARED / "sample_project/project.json").read_text(encoding="utf-8"))
+    item = project
+    for step in place[:-1]:
+        item = item[step]
+    item[place[-1]] = value
+    (tmp_path / "project.json").write_text(json.dumps(project))
+    with pytest.raises(ValueError, match=f"damaged at: {place[0]}.*{place[-1]}" if len(place) > 1 else f"damaged at: {place[0]}"):
+        Store(tmp_path)
+
+
+def test_files_that_are_not_projects_are_refused(tmp_path):
+    for text in ("", "[]", "{}", "[" * 100000, '{"format": "aniforge.project", "version": 2}'):
+        (tmp_path / "project.json").write_text(text)
+        with pytest.raises(ValueError, match="damaged|does not hold"):
+            Store(tmp_path)
+
+
+def test_a_project_with_a_mistake_still_opens_to_be_corrected(store):
+    store.change_shot("shot_03", camera="from_a_newer_version", seconds=99)
+    assert len(Store(store.folder).problems()) >= 2

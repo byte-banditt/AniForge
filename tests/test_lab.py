@@ -71,3 +71,29 @@ def test_report_only_counts_real_answers(local, tmp_path):
     assert f"Recognised: {right} of 12" in text and "Listeners: 2. Answers: 12." in text
     assert "same listener answered the same clip twice: 8" in text and "from a different test: 1" in text
     assert "No answers yet" in text  # Marathi has none
+
+
+def test_auditions_are_paid_for_once_and_shown(tmp_path):
+    from aniforge.app.window import SAMPLES
+    from aniforge.lab import audition
+    from aniforge.sarvam.voices import Flash
+
+    class Sarvam:
+        voice, purposes = Flash(), []
+
+        def speak(self, text, language, speaker, direction, sound, strength, path, purpose):
+            self.purposes.append(purpose)
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes((SAMPLES / "sample_project/audio/line_04_test_tone.wav").read_bytes())
+            return {"model": self.voice.name, "speaker": speaker, "seconds": 1.9, "settings": {}}
+
+        def listen(self, path, language, purpose):
+            return "<b>", language
+
+    sarvam = Sarvam()
+    film, takes = audition.make(tmp_path, sarvam)
+    assert len(takes) == 12 and len({(t["take"]["speaker"], t["line"]) for t in takes}) == 12
+    audition.make(tmp_path, sarvam)
+    assert sarvam.purposes == ["app"] * 12
+    text = audition.page(tmp_path, film, takes).read_text(encoding="utf-8")
+    assert text.count("<audio") == 12 and all((tmp_path / t["take"]["file"]).exists() for t in takes) and "<b>" not in text

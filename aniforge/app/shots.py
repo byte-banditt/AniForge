@@ -216,7 +216,7 @@ class ShotsPage(Page):
         actions = [dict(a) for a in self.shot["actions"]]
         actions[number].update(values)
         others = [c["id"] for c in self.app.store.project["characters"] if c["id"] != actions[number]["who"]]
-        attack = CATALOGUE["moves"][actions[number]["move"]]["kind"] == "attack"
+        attack = CATALOGUE["moves"].get(actions[number]["move"], {}).get("kind") == "attack"
         actions[number]["target"] = others[0] if attack and others else None
         self.after(self.app.store.change_shot(self.selected, actions=actions))
 

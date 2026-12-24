@@ -52,7 +52,7 @@ These are first takes with the default voices. Nobody has listened to them, and 
 | Import of `.vrm` | Works with small files made by the tests. Untested with a real character |
 | Recording with the microphone | Untested |
 | Character pictures, stills, preview, final video | Untested. Needs the renderer |
-| Install from the README | Works on this Mac in a fresh copy, all 102 tests passed. Untested on another Mac |
+| Install from the README | Works on this Mac in a fresh copy, all tests passed. Untested on another Mac |
 | The app on Windows | Untested |
 
 **Problem found and mostly fixed: 105B answers were cut off.** The JSON schema only limited what it could write, and the model was never shown it. With the schema in the text, 84 of 85 answers were complete. The app asks again when one is cut off, and that worked for the other one.
@@ -70,13 +70,39 @@ Average loudness of the 8 clips of each direction: whisper -22.0 dB, sad -15.9, 
 
 The pages are `local/voice_test/flash/listen_hi-IN.html` and `listen_mr-IN.html`, about 5 MB each. A fluent speaker must approve the two test sentences before listeners hear them.
 
+## G5 Film, prepared on the Mac side
+
+| Item | Result |
+|---|---|
+| Voice auditions with Flash: 3 voices each for Tara and Rudra, one loud and one quiet line | Works, 12 of 12 had the right words. Open `local/audition/flash/index.html` and choose. Nobody has listened yet |
+| Captions in the first cut | The same words as the lines, 8 of 8 |
+| Speech in the first cut | Ends inside its shot, 8 of 8 |
+| Loudness of the whisper in the first cut | -16.9 dB, about as loud as the sad line (-15.7). At full strength the test clips are near -22 dB, so raise the strength of shot 3 and listen |
+| Rain, hits and the final sound mix | Not started. The contract does not say who makes these sounds. Both sides must agree |
+
+## Trying to break the app
+
+| Try | Result |
+|---|---|
+| 4,750 random clicks and edits in 4 runs | No error. Saved file and window always agreed |
+| Damaged project files | **Failed at first**: screens stopped working, and an ID such as `../x` was accepted, which could write outside the project folder. Fixed: a damaged project is refused and the damaged place is named. 6,095 damaged files after the fix, no error |
+| 251,129 damaged `.vrm` files | Each was read or refused with a reason, no error |
+| No internet, wrong API key | One clear sentence, nothing lost |
+| Project folder deleted while open | The next change saves the project again. The voice files in it are gone |
+| Unexpected error inside the app | Shows a message now. Before, a click seemed to do nothing |
+
+This was done by the same agent that wrote the app. G7 still needs a fresh reviewer.
+
 ## Credits
 
-12.7 of 700 used, counted by the app from the price list. Not yet compared with the Sarvam dashboard.
+13.4 of 700 used, counted by the app from the price list. Not yet compared with the Sarvam dashboard.
 
 ## Waiting for people
 
 - Windows side: review `aniforge/shared/CONTRACT.md`, measure the moves, write the renderer.
 - Owner: preview model ID, tags, voices and price in `preview.local.json`, and approval of the downloads (VRM add-on, CC0 models, moves).
-- Listeners: the pilot clips and the first cut. Reviewers for the Hindi and Marathi lines.
+- Fluent speakers: approve the Hindi and Marathi film lines and the two test sentences.
+- Listeners: three per language for the voice test.
+- Owner: choose the voices of Tara and Rudra.
+- Both sides: agree who makes rain, hits and the sound mix.
 - Owner: a licence for this code, and approval before anything is pushed.
