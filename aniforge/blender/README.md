@@ -64,4 +64,4 @@ These need a change in `shared/`, so they are only proposals:
 .venv/bin/python tools/pack_windows.py local/first_cut/last-gate local/AniForge_Windows.zip
 ```
 
-This packs the committed code, the job and some of the Mac's pictures. On Windows, `START.bat` renders the job and `tools/same_job.py` compares the result: number of pictures, length and size of the film, sound, and the look of 60 pictures. A picture passes when at most 0.1 % of it looks different.
+This packs the committed code, the job and some of the Mac's pictures. On Windows, `START.bat` renders the job and `tools/same_job.py` compares the result: number of pictures, length and size of the film, sound, and the look of 67 pictures. A picture passes when at most 0.1 % of it looks different. That limit was measured on the Mac only, so look at `result/difference_1.png` before you trust a PROBLEM that is just above it.

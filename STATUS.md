@@ -38,6 +38,7 @@ These are first takes with the default voices. Nobody has listened to them, and 
 |---|---|
 | The app starts Blender, shows progress, reports the reason of a failure, stops it | Works on the Mac |
 | First renderer, `aniforge/blender/` | Works on the Mac. **Untested on Windows**, so G2 is not done yet. `tools/pack_windows.py` packs the job for a test there |
+| Package for Windows, `local/AniForge_Windows.zip` | Works on the Mac from a freshly unpacked folder: 1080 pictures, 67 of 67 compared without a visible difference, 175 seconds. It notices missing shadows and a pose that is two frames late. `START.bat` itself has never run |
 | The Last Gate as a preview, started by the app's own code | Works. 15 shots, 45 seconds, 640×360, H.264 and AAC, captions in Hindi and Marathi. 3 minutes 20 seconds on the M4. After a change to one shot of 3 seconds: 23 seconds |
 | Every blow touches | Works. 126 fights: 7 attacks, both sides, 3 pairs of sizes, against nothing, a block and a dodge. The largest gap is 0.5 cm |
 | Every move, direction, camera and effect | Works. The camera stays in the courtyard and never jumps |
