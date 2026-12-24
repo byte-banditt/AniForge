@@ -57,9 +57,22 @@ These are first takes with the default voices. Nobody has listened to them, and 
 
 **Problem found and mostly fixed: 105B answers were cut off.** The JSON schema only limited what it could write, and the model was never shown it. With the schema in the text, 84 of 85 answers were complete. The app asks again when one is cut off, and that worked for the other one.
 
+## G6 Voice test
+
+| Item | Result |
+|---|---|
+| 64 clips with public Flash | Works. All 64 are different, and Saaras heard the right words in 64 of 64. 0.033 credits each |
+| Listening pages, Hindi and Marathi, 32 clips each | Work in the built-in browser. All 32 Hindi clips were played (muted) and answered, the Marathi page was stopped early after 3. Both answer files were counted correctly, then thrown away |
+| Report | Made, with 0 listeners and no score. It needs real listeners |
+| Clips with the preview model | Not made. Its ID and tags are not on this Mac |
+
+Average loudness of the 8 clips of each direction: whisper -22.0 dB, sad -15.9, fear -15.6, neutral -13.9, confused -13.7, happy -12.8, angry -10.3, shout -8.4.
+
+The pages are `local/voice_test/flash/listen_hi-IN.html` and `listen_mr-IN.html`, about 5 MB each. A fluent speaker must approve the two test sentences before listeners hear them.
+
 ## Credits
 
-10.6 of 700 used, counted by the app from the price list. Not yet compared with the Sarvam dashboard.
+12.7 of 700 used, counted by the app from the price list. Not yet compared with the Sarvam dashboard.
 
 ## Waiting for people
 
