@@ -1,0 +1,342 @@
+"""The project format, the shot plan format and their checks.
+
+Standard library only: the app, the tests and Blender's own Python all import this.
+Every check returns a list of plain sentences. An empty list means "fine".
+"""
+
+import json
+import re
+from pathlib import Path
+
+FPS = 24
+MIN_SHOT, MAX_SHOT = 1.0, 8.0
+MAX_CHARACTERS = 2
+DEFAULT_MAX_SECONDS = 60.0
+LANGUAGES = {
+    "hi-IN": "Hindi", "mr-IN": "Marathi", "bn-IN": "Bengali", "gu-IN": "Gujarati", "kn-IN": "Kannada",
+    "ml-IN": "Malayalam", "od-IN": "Odia", "pa-IN": "Punjabi", "ta-IN": "Tamil", "te-IN": "Telugu", "en-IN": "English",
+}
+# Where each script starts in Unicode. Used to notice a line in the wrong script, or with no words at all.
+SCRIPTS = {"hi-IN": 0x0900, "mr-IN": 0x0900, "bn-IN": 0x0980, "pa-IN": 0x0A00, "gu-IN": 0x0A80, "od-IN": 0x0B00,
+           "ta-IN": 0x0B80, "te-IN": 0x0C00, "kn-IN": 0x0C80, "ml-IN": 0x0D00}
+# IDs become file names, so they are kept to a safe alphabet.
+ID = re.compile(r"[a-z][a-z0-9_]{0,31}")
+COLOUR = re.compile(r"#[0-9a-fA-F]{6}")
+SAFE_FILE = re.compile(r"(?:[A-Za-z0-9_-][A-Za-z0-9_.-]*/)*[A-Za-z0-9_-][A-Za-z0-9_.-]*")
+
+CATALOGUE = json.loads(Path(__file__).with_name("catalogue.json").read_text(encoding="utf-8"))
+SHOT_DEFAULTS = {"line": None, "line_start": 0.2, "strength": 0.6, "actions": [], "effects": []}
+
+
+def is_id(value):
+    return isinstance(value, str) and ID.fullmatch(value) is not None
+
+
+def is_number(value):
+    return isinstance(value, (int, float)) and not isinstance(value, bool) and value == value and abs(value) != float("inf")
+
+
+def in_script(text, language):
+    """True if the text has letters, and most of them belong to the language's script."""
+    letters = [c for c in text if c.isalpha()]
+    start = SCRIPTS.get(language)
+    own = letters if start is None else [c for c in letters if start <= ord(c) < start + 0x80]
+    return bool(letters) and len(own) > len(letters) / 2
+
+
+def shot_frames(shot):
+    return round(shot["seconds"] * FPS)
+
+
+def full_shot(shot):
+    """A shot with every optional field filled in."""
+    return {**json.loads(json.dumps(SHOT_DEFAULTS)), **shot}
+
+
+def _known(value, group, where, problems):
+    if not isinstance(value, str) or value not in CATALOGUE[group]:
+        problems.append(f"{where}: {value!r} is not in the catalogue. Use one of: {', '.join(CATALOGUE[group])}.")
+        return False
+    return True
+
+
+def _unique(items, what, problems):
+    seen = set()
+    for item in items:
+        name = item.get("id") if isinstance(item, dict) else None
+        if not is_id(name):
+            problems.append(f"{what} ID {name!r} must be lower-case letters, digits and _ and start with a letter.")
+        elif name in seen:
+            problems.append(f"{what} ID {name} is used twice.")
+        seen.add(name if isinstance(name, str) else None)
+    return seen
+
+
+def _only(item, allowed, where, problems):
+    extra = sorted(set(item) - set(allowed))
+    if extra:
+        problems.append(f"{where}: unknown field(s) {', '.join(extra)}.")
+
+
+def check_lines(lines, characters):
+    problems = []
+    if not isinstance(lines, list) or not all(isinstance(line, dict) for line in lines):
+        return ["lines must be a list of objects."]
+    _unique(lines, "Line", problems)
+    for line in lines:
+        where = line.get("id")
+        if line.get("who") not in characters:
+            problems.append(f"{where}: speaker {line.get('who')!r} is not a character.")
+        _known(line.get("direction"), "directions", f"{where} direction", problems)
+        if line.get("sound") is not None:
+            _known(line["sound"], "sounds", f"{where} sound", problems)
+        if not isinstance(line.get("text"), str) or not any(c.isalpha() for c in line["text"]):
+            problems.append(f"{where}: the line has no words.")
+        elif len(line["text"]) > 300:
+            problems.append(f"{where}: the line is longer than 300 characters.")
+    return problems
+
+
+def _check_action(action, where, seconds, characters, problems):
+    if not isinstance(action, dict):
+        problems.append(f"{where}: every action must be an object.")
+        return
+    _only(action, ("who", "move", "start", "target"), where, problems)
+    who, target = action.get("who"), action.get("target")
+    if who not in characters:
+        problems.append(f"{where}: {who!r} is not a character.")
+    if target is not None and (target not in characters or target == who):
+        problems.append(f"{where}: target {target!r} must be the other character.")
+    start = action.get("start")
+    if not is_number(start) or not 0 <= start < seconds:
+        problems.append(f"{where}: start must be between 0 and the shot length.")
+        start = None
+    if _known(action.get("move"), "moves", f"{where} move", problems):
+        move = CATALOGUE["moves"][action["move"]]
+        if move["kind"] == "attack":
+            if target is None:
+                problems.append(f"{where}: {action['move']} is an attack and needs a target.")
+            if start is not None and move["contact"] is not None and start + move["contact"] >= seconds:
+                problems.append(f"{where}: {action['move']} would land after the shot has ended.")
+
+
+def check_shots(shots, line_ids, characters, max_seconds=DEFAULT_MAX_SECONDS):
+    problems = []
+    if not isinstance(shots, list) or not shots or not all(isinstance(shot, dict) for shot in shots):
+        return ["There must be at least one shot, and every shot must be an object."]
+    _unique(shots, "Shot", problems)
+    total, used = 0.0, []
+    for raw in shots:
+        where, shot = raw.get("id"), full_shot(raw)
+        _only(raw, ("id", "seconds", "camera", *SHOT_DEFAULTS), where, problems)
+        seconds = shot.get("seconds")
+        if not is_number(seconds) or not MIN_SHOT <= seconds <= MAX_SHOT:
+            problems.append(f"{where}: length must be {MIN_SHOT:g} to {MAX_SHOT:g} seconds, not {seconds!r}.")
+            seconds = MAX_SHOT
+        total += seconds
+        _known(shot.get("camera"), "cameras", f"{where} camera", problems)
+        if not is_number(shot["strength"]) or not 0 <= shot["strength"] <= 1:
+            problems.append(f"{where}: strength must be 0 to 1.")
+        if not is_number(shot["line_start"]) or not 0 <= shot["line_start"] < seconds:
+            problems.append(f"{where}: line_start must be inside the shot.")
+        if shot["line"] is not None:
+            used.append(shot["line"])
+            if shot["line"] not in line_ids:
+                problems.append(f"{where}: line {shot['line']!r} does not exist.")
+        if not isinstance(shot["effects"], list):
+            problems.append(f"{where}: effects must be a list.")
+        else:
+            for effect in shot["effects"]:
+                _known(effect, "effects", f"{where} effect", problems)
+        if not isinstance(shot["actions"], list):
+            problems.append(f"{where}: actions must be a list.")
+        else:
+            for number, action in enumerate(shot["actions"], 1):
+                _check_action(action, f"{where} action {number}", seconds, characters, problems)
+    for line in line_ids:
+        if used.count(line) != 1:
+            problems.append(f"Line {line} is used {used.count(line)} times. Every line must be used exactly once.")
+    if total > max_seconds + 1e-6:
+        problems.append(f"The film is {total:g} seconds long. The limit is {max_seconds:g}.")
+    return problems
+
+
+def check_parts(parts):
+    """Choices for the character maker."""
+    problems, menu = [], CATALOGUE["parts"]
+    if not isinstance(parts, dict):
+        return ["parts must be an object."]
+    _only(parts, ("body", "hair", "outfit", "pieces", *menu["sliders"], *menu["colours"]), "parts", problems)
+    for slot in ("body", "hair", "outfit"):
+        if not isinstance(parts.get(slot), str) or parts[slot] not in menu[slot]:
+            problems.append(f"{slot}: {parts.get(slot)!r} is not available. Use one of: {', '.join(menu[slot])}.")
+    pieces = parts.get("pieces", [])
+    if not isinstance(pieces, list) or any(not isinstance(p, str) or p not in menu["pieces"] for p in pieces):
+        problems.append(f"pieces must be a list from: {', '.join(menu['pieces'])}.")
+    elif len(set(pieces)) != len(pieces):
+        problems.append("pieces must not repeat.")
+    for name, limit in menu["sliders"].items():
+        value = parts.get(name, limit["default"])
+        if not is_number(value) or not limit["min"] <= value <= limit["max"]:
+            problems.append(f"{name} must be {limit['min']} to {limit['max']}.")
+    for name, colour in menu["colours"].items():
+        value = parts.get(name, colour["default"])
+        if not isinstance(value, str) or not COLOUR.fullmatch(value):
+            problems.append(f"{name} must be a colour such as #a3262a.")
+    return problems
+
+
+def check_characters(characters):
+    problems = []
+    if not isinstance(characters, list) or not all(isinstance(c, dict) for c in characters):
+        return ["characters must be a list of objects."]
+    if not 1 <= len(characters) <= MAX_CHARACTERS:
+        problems.append(f"There must be 1 or {MAX_CHARACTERS} characters, not {len(characters)}.")
+    _unique(characters, "Character", problems)
+    for character in characters:
+        where, source = character.get("id"), character.get("source")
+        if not isinstance(character.get("name"), str) or not character["name"].strip():
+            problems.append(f"{where}: the character needs a name.")
+        if character.get("language") not in LANGUAGES:
+            problems.append(f"{where}: language {character.get('language')!r} is not supported.")
+        if source is None:
+            continue  # not made yet
+        kind = source.get("type") if isinstance(source, dict) else None
+        if kind == "maker":
+            problems += [f"{where} {p}" for p in check_parts(source.get("parts"))]
+        elif kind == "vrm":
+            name = source.get("file")
+            if not isinstance(name, str) or not SAFE_FILE.fullmatch(name) or not name.lower().endswith(".vrm"):
+                problems.append(f"{where}: the model file must be a .vrm inside the project folder.")
+            if source.get("licence_confirmed") is not True:
+                problems.append(f"{where}: confirm the licence of the imported model first.")
+        else:
+            problems.append(f"{where}: unknown character source {kind!r}.")
+    return problems
+
+
+def chosen_take(line):
+    """The voice take in use, or None."""
+    return next((take for take in line.get("takes", []) if take["id"] == line.get("take")), None)
+
+
+def check_speech_fits(project):
+    """Speech is never cut off. Returns (shot, line, seconds needed) for each shot that is too short."""
+    lines = {line["id"]: line for line in project["lines"]}
+    short = []
+    for shot in map(full_shot, project["shots"]):
+        take = chosen_take(lines[shot["line"]]) if shot["line"] in lines else None
+        if take and shot["line_start"] + take["seconds"] > shot["seconds"] + 1 / FPS:
+            short.append((shot["id"], shot["line"], round(shot["line_start"] + take["seconds"], 3)))
+    return short
+
+
+def check_project(project):
+    if not isinstance(project, dict) or project.get("format") != "aniforge.project":
+        return ["This is not an AniForge project."]
+    if project.get("version") != 1:
+        return [f"Project version {project.get('version')!r} is not supported."]
+    problems = check_characters(project.get("characters"))
+    if problems and not isinstance(project.get("characters"), list):
+        return problems
+    people = {c.get("id") for c in project["characters"] if isinstance(c, dict)}
+    problems += check_lines(project.get("lines"), people)
+    if not isinstance(project.get("lines"), list):
+        return problems
+    line_ids = [line.get("id") for line in project["lines"] if isinstance(line, dict)]
+    problems += check_shots(project.get("shots"), line_ids, people, project.get("max_seconds", DEFAULT_MAX_SECONDS))
+    if not isinstance(project.get("seed"), int):
+        problems.append("The project needs a whole-number seed.")
+    for line in project["lines"]:
+        for take in line.get("takes", []):
+            for field in ("file", "mouth"):
+                if not isinstance(take.get(field), str) or not SAFE_FILE.fullmatch(take[field]):
+                    problems.append(f"{line.get('id')}: take {take.get('id')} has an unsafe {field} path.")
+    if not problems:
+        problems += [f"{shot} is too short for {line}: it needs {need:g} seconds."
+                     for shot, line, need in check_speech_fits(project)]
+    return problems
+
+
+def new_project(title="Untitled", seed=1):
+    return {"format": "aniforge.project", "version": 1, "title": title, "seed": seed,
+            "max_seconds": DEFAULT_MAX_SECONDS, "idea": "", "characters": [], "lines": [], "shots": []}
+
+
+# --- JSON schemas sent to Sarvam 105B as its fixed output format ---
+# The model is only asked for what it has to decide. IDs, targets and order come from the app.
+# Every list has a maximum, because an open list can run on until the answer is cut off.
+
+_TEXT = {"type": "string", "minLength": 1}
+
+
+def _object(**properties):
+    return {"type": "object", "properties": properties, "required": list(properties), "additionalProperties": False}
+
+
+def _list(items, low, high):
+    return {"type": "array", "items": items, "minItems": low, "maxItems": high}
+
+
+def _one_of(names):
+    return {"type": "string", "enum": list(names)}
+
+
+def _maybe(schema):
+    return {"anyOf": [schema, {"type": "null"}]}
+
+
+def _number(low, high):
+    return {"type": "number", "minimum": low, "maximum": high}
+
+
+def _acting():
+    return {"direction": _one_of(CATALOGUE["directions"]), "sound": _maybe(_one_of(CATALOGUE["sounds"]))}
+
+
+def story_schema(people, low, high):
+    """`people` is how many characters, `low` and `high` how many lines."""
+    character = _object(name=_TEXT, description=_TEXT)
+    line = _object(who=_number(1, people) | {"type": "integer"}, **_acting(), meaning=_TEXT)
+    return _object(title=_TEXT, story=_TEXT, characters=_list(character, people, people), lines=_list(line, low, high))
+
+
+def words_schema(line_ids, language):
+    """Each line is copied in English first. Asked for the translation alone, 105B often left it empty."""
+    return _object(**{line: _object(english=_TEXT, **{language.lower(): _TEXT}) for line in line_ids})
+
+
+def _shot(people):
+    """Every shot has the same fields in the same order, and no list in it needs a minimum.
+
+    When the format forbids what 105B wants to write next, it writes blank space until it is cut off.
+    So the format stays easy to follow, and the app checks the rest afterwards.
+    """
+    # Alone on screen there is nobody to hit.
+    moves = [name for name, move in CATALOGUE["moves"].items() if len(people) > 1 or move["kind"] != "attack"]
+    action = _object(who=_one_of(people), move=_one_of(moves), start=_number(0, MAX_SHOT))
+    return _object(seconds=_number(MIN_SHOT, MAX_SHOT), camera=_one_of(CATALOGUE["cameras"]), actions=_list(action, 0, 4),
+                   effects=_list(_one_of(CATALOGUE["effects"]), 0, 4), strength=_number(0, 1))
+
+
+def shots_schema(people, slots):
+    """One shot for each named place in the film. The app decides the places and their order."""
+    return _object(**{slot: _shot(people) for slot in slots})
+
+
+def edit_schema(people, has_line):
+    """The line is always sent back in full. Given the choice, 105B says "no change" even when there is one."""
+    line = {"line": _object(**_acting(), meaning=_TEXT, text=_TEXT)} if has_line else {}
+    return _object(summary=_TEXT, **line, shot=_shot(people))
+
+
+def parts_schema():
+    menu = CATALOGUE["parts"]
+    slots = {slot: _one_of(menu[slot]) for slot in ("body", "hair", "outfit")}
+    sliders = {n: _number(s["min"], s["max"]) for n, s in menu["sliders"].items()}
+    colours = {name: {"type": "string", "pattern": f"^{COLOUR.pattern}$"} for name in menu["colours"]}
+    pieces = _list(_one_of(menu["pieces"]), 0, len(menu["pieces"]))
+    # Naming the slot for every single wish is what makes the model admit that some have none.
+    places = [*slots, "pieces", *sliders, *colours, "nothing"]
+    wishes = _list(_object(wish=_TEXT, expressed_by=_one_of(places), nearest=_TEXT), 1, 10)
+    return _object(wishes=wishes, parts=_object(**slots, pieces=pieces, **sliders, **colours))

@@ -1,0 +1,464 @@
+{
+  "format": "aniforge.project",
+  "version": 1,
+  "title": "The Last Gate",
+  "seed": 20261225,
+  "max_seconds": 45.0,
+  "idea": "A stone courtyard in heavy rain. Tara guards a gate. Rudra, her old teacher, has come to break it. He was testing her all along.",
+  "characters": [
+    {
+      "id": "tara",
+      "name": "Tara",
+      "language": "hi-IN",
+      "description": "",
+      "source": {
+        "type": "maker",
+        "parts": {
+          "body": "female",
+          "hair": "hair_female",
+          "outfit": "outfit_1",
+          "pieces": [
+            "scarf",
+            "gloves"
+          ],
+          "height": 1.0,
+          "build": 1.0,
+          "hair_length": 1.0,
+          "hair_colour": "#c9ced6",
+          "eye_colour": "#8a2f2f",
+          "skin_colour": "#e3b591",
+          "outfit_colour": "#2d3a55",
+          "piece_colour": "#b3202c"
+        }
+      }
+    },
+    {
+      "id": "rudra",
+      "name": "Rudra",
+      "language": "mr-IN",
+      "description": "",
+      "source": {
+        "type": "maker",
+        "parts": {
+          "body": "male",
+          "hair": "hair_male",
+          "outfit": "outfit_2",
+          "pieces": [
+            "cape",
+            "shoulder_armour"
+          ],
+          "height": 1.08,
+          "build": 1.08,
+          "hair_length": 1.0,
+          "hair_colour": "#4a4a4f",
+          "eye_colour": "#3b2a1c",
+          "skin_colour": "#e3b591",
+          "outfit_colour": "#4b3a2a",
+          "piece_colour": "#3a3a40"
+        }
+      }
+    }
+  ],
+  "lines": [
+    {
+      "id": "line_01",
+      "who": "rudra",
+      "direction": "neutral",
+      "sound": null,
+      "text": "बाजूला हो, तारा.",
+      "meaning": "Step aside, Tara."
+    },
+    {
+      "id": "line_02",
+      "who": "tara",
+      "direction": "whisper",
+      "sound": null,
+      "text": "नहीं, गुरुजी। आज नहीं।",
+      "meaning": "No, teacher. Not today."
+    },
+    {
+      "id": "line_03",
+      "who": "rudra",
+      "direction": "angry",
+      "sound": null,
+      "text": "मी तुला लढायला शिकवलंय!",
+      "meaning": "I taught you to fight!"
+    },
+    {
+      "id": "line_04",
+      "who": "tara",
+      "direction": "shout",
+      "sound": null,
+      "text": "तो देखिए, मैंने क्या सीखा!",
+      "meaning": "Then see what I learned!"
+    },
+    {
+      "id": "line_05",
+      "who": "rudra",
+      "direction": "happy",
+      "sound": "laugh",
+      "text": "बस, एवढंच?",
+      "meaning": "Is that all?"
+    },
+    {
+      "id": "line_06",
+      "who": "tara",
+      "direction": "sad",
+      "sound": "cough",
+      "text": "मैं... हार नहीं मानूँगी।",
+      "meaning": "I won't give up."
+    },
+    {
+      "id": "line_07",
+      "who": "tara",
+      "direction": "shout",
+      "sound": null,
+      "text": "ये आख़िरी वार है!",
+      "meaning": "This is the final blow!"
+    },
+    {
+      "id": "line_08",
+      "who": "rudra",
+      "direction": "happy",
+      "sound": null,
+      "text": "शाब्बास. आता तूच गुरू.",
+      "meaning": "Well done. Now you are the teacher."
+    }
+  ],
+  "shots": [
+    {
+      "id": "shot_01",
+      "seconds": 2.5,
+      "camera": "wide_two",
+      "line": null,
+      "line_start": 0.25,
+      "strength": 0.6,
+      "actions": [
+        {
+          "who": "tara",
+          "move": "guard",
+          "start": 0,
+          "target": null
+        },
+        {
+          "who": "rudra",
+          "move": "walk",
+          "start": 0,
+          "target": null
+        }
+      ],
+      "effects": [
+        "rain"
+      ]
+    },
+    {
+      "id": "shot_02",
+      "seconds": 2.5,
+      "camera": "fixed",
+      "line": "line_01",
+      "line_start": 0.25,
+      "strength": 0.6,
+      "actions": [
+        {
+          "who": "rudra",
+          "move": "idle",
+          "start": 0,
+          "target": null
+        }
+      ],
+      "effects": [
+        "rain"
+      ]
+    },
+    {
+      "id": "shot_03",
+      "seconds": 3.0,
+      "camera": "push_in_slow",
+      "line": "line_02",
+      "line_start": 0.25,
+      "strength": 0.6,
+      "actions": [
+        {
+          "who": "tara",
+          "move": "guard",
+          "start": 0,
+          "target": null
+        }
+      ],
+      "effects": [
+        "rain"
+      ]
+    },
+    {
+      "id": "shot_04",
+      "seconds": 3.0,
+      "camera": "low_angle",
+      "line": "line_03",
+      "line_start": 0.25,
+      "strength": 0.8,
+      "actions": [
+        {
+          "who": "rudra",
+          "move": "guard",
+          "start": 0,
+          "target": null
+        }
+      ],
+      "effects": [
+        "rain"
+      ]
+    },
+    {
+      "id": "shot_05",
+      "seconds": 3.0,
+      "camera": "snap_zoom",
+      "line": "line_04",
+      "line_start": 0.25,
+      "strength": 0.8,
+      "actions": [
+        {
+          "who": "tara",
+          "move": "power_up",
+          "start": 0,
+          "target": null
+        }
+      ],
+      "effects": [
+        "rain",
+        "shake_strong",
+        "energy_glow"
+      ]
+    },
+    {
+      "id": "shot_06",
+      "seconds": 2.5,
+      "camera": "low_side_track",
+      "line": null,
+      "line_start": 0.25,
+      "strength": 0.6,
+      "actions": [
+        {
+          "who": "tara",
+          "move": "run",
+          "start": 0,
+          "target": null
+        },
+        {
+          "who": "tara",
+          "move": "punch_jab",
+          "start": 1.2,
+          "target": "rudra"
+        }
+      ],
+      "effects": [
+        "rain",
+        "speed_lines"
+      ]
+    },
+    {
+      "id": "shot_07",
+      "seconds": 2.5,
+      "camera": "over_shoulder",
+      "line": null,
+      "line_start": 0.25,
+      "strength": 0.6,
+      "actions": [
+        {
+          "who": "tara",
+          "move": "punch_cross",
+          "start": 0.3,
+          "target": "rudra"
+        },
+        {
+          "who": "rudra",
+          "move": "block",
+          "start": 0.3,
+          "target": null
+        }
+      ],
+      "effects": [
+        "rain",
+        "dust",
+        "shake_light"
+      ]
+    },
+    {
+      "id": "shot_08",
+      "seconds": 2.5,
+      "camera": "low_side_track",
+      "line": null,
+      "line_start": 0.25,
+      "strength": 0.6,
+      "actions": [
+        {
+          "who": "tara",
+          "move": "kick_high",
+          "start": 0.4,
+          "target": "rudra"
+        }
+      ],
+      "effects": [
+        "rain",
+        "speed_lines",
+        "impact_frame",
+        "shake_strong"
+      ]
+    },
+    {
+      "id": "shot_09",
+      "seconds": 2.5,
+      "camera": "wide_two",
+      "line": null,
+      "line_start": 0.25,
+      "strength": 0.6,
+      "actions": [
+        {
+          "who": "rudra",
+          "move": "kick_spin",
+          "start": 0.4,
+          "target": "tara"
+        }
+      ],
+      "effects": [
+        "rain",
+        "shock_ring",
+        "dust",
+        "shake_strong"
+      ]
+    },
+    {
+      "id": "shot_10",
+      "seconds": 3.0,
+      "camera": "push_in_gentle",
+      "line": "line_05",
+      "line_start": 0.25,
+      "strength": 0.6,
+      "actions": [
+        {
+          "who": "rudra",
+          "move": "idle",
+          "start": 0,
+          "target": null
+        }
+      ],
+      "effects": [
+        "rain"
+      ]
+    },
+    {
+      "id": "shot_11",
+      "seconds": 4.0,
+      "camera": "pull_back_slow",
+      "line": "line_06",
+      "line_start": 0.25,
+      "strength": 0.6,
+      "actions": [
+        {
+          "who": "tara",
+          "move": "get_up",
+          "start": 0,
+          "target": null
+        }
+      ],
+      "effects": [
+        "rain"
+      ]
+    },
+    {
+      "id": "shot_12",
+      "seconds": 2.5,
+      "camera": "snap_zoom",
+      "line": "line_07",
+      "line_start": 0.25,
+      "strength": 1.0,
+      "actions": [
+        {
+          "who": "tara",
+          "move": "power_up",
+          "start": 0,
+          "target": null
+        }
+      ],
+      "effects": [
+        "rain",
+        "energy_glow",
+        "shake_strong"
+      ]
+    },
+    {
+      "id": "shot_13",
+      "seconds": 2.0,
+      "camera": "low_side_track",
+      "line": null,
+      "line_start": 0.25,
+      "strength": 1.0,
+      "actions": [
+        {
+          "who": "tara",
+          "move": "final_blow",
+          "start": 0.5,
+          "target": "rudra"
+        }
+      ],
+      "effects": [
+        "rain",
+        "speed_lines",
+        "impact_frame",
+        "shock_ring",
+        "shake_strong"
+      ]
+    },
+    {
+      "id": "shot_14",
+      "seconds": 2.5,
+      "camera": "wide_two",
+      "line": null,
+      "line_start": 0.25,
+      "strength": 0.6,
+      "actions": [
+        {
+          "who": "rudra",
+          "move": "idle",
+          "start": 0,
+          "target": null
+        },
+        {
+          "who": "tara",
+          "move": "guard",
+          "start": 0,
+          "target": null
+        }
+      ],
+      "effects": [
+        "rain",
+        "dust"
+      ]
+    },
+    {
+      "id": "shot_15",
+      "seconds": 7.0,
+      "camera": "push_in_gentle",
+      "line": "line_08",
+      "line_start": 0.25,
+      "strength": 0.6,
+      "actions": [
+        {
+          "who": "rudra",
+          "move": "idle",
+          "start": 0,
+          "target": null
+        },
+        {
+          "who": "tara",
+          "move": "idle",
+          "start": 0,
+          "target": null
+        }
+      ],
+      "effects": [
+        "rain_slow",
+        "title_card"
+      ]
+    }
+  ]
+}

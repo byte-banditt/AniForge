@@ -1,0 +1,13 @@
+{
+  "_help": "Copy to preview.local.json (never committed) and fill in from the private guide. These are public Flash values.",
+  "model": "bulbul:v4-flash",
+  "credits_per_1000_characters": 2.0,
+  "voices": {"hi-IN": ["ishita_hi_social"], "mr-IN": ["mukul_mr_stories"]},
+  "directions": {
+    "neutral": "{text}", "whisper": "{text}", "angry": "{text}", "shout": "{text}",
+    "sad": "{text}", "fear": "{text}", "confused": "{text}", "happy": "{text}"
+  },
+  "sounds": {"laugh": "{text}", "cough": "{text}"},
+  "extra_parameters": {},
+  "secret_strings": []
+}

@@ -1,0 +1,23 @@
+[project]
+name = "aniforge"
+version = "0.1.0"
+description = "Speak an idea. Sarvam directs it. Blender performs it."
+requires-python = ">=3.11"
+dependencies = ["PySide6_Addons>=6.10", "sarvamai>=0.1.52", "numpy>=2.0"]
+
+[project.optional-dependencies]
+dev = ["pytest>=8"]
+
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools.packages.find]
+include = ["aniforge*"]
+
+[tool.setuptools.package-data]
+"aniforge.shared" = ["**/*.json", "**/*.wav", "*.md"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+markers = ["blender: starts the real Blender (needs Blender installed)"]

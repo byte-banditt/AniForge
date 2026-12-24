@@ -1,0 +1,10 @@
+.env
+preview.local.json
+local/
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+.DS_Store
+*_Spec_*.md
+*_Master_Brief.md

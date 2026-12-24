@@ -1,0 +1,172 @@
+{
+  "format": "aniforge.job",
+  "version": 1,
+  "title": "Sample: one shout, one kick",
+  "mode": "preview",
+  "fps": 24,
+  "resolution": [
+    640,
+    360
+  ],
+  "frames": 204,
+  "characters": [
+    {
+      "id": "tara",
+      "name": "Tara",
+      "source": {
+        "type": "maker",
+        "parts": {
+          "body": "female",
+          "hair": "hair_female",
+          "outfit": "outfit_1",
+          "pieces": [
+            "scarf",
+            "gloves"
+          ],
+          "height": 1.0,
+          "build": 1.0,
+          "hair_length": 1.0,
+          "hair_colour": "#c9ced6",
+          "eye_colour": "#8a2f2f",
+          "skin_colour": "#e3b591",
+          "outfit_colour": "#2d3a55",
+          "piece_colour": "#b3202c"
+        }
+      }
+    },
+    {
+      "id": "rudra",
+      "name": "Rudra",
+      "source": {
+        "type": "maker",
+        "parts": {
+          "body": "male",
+          "hair": "hair_male",
+          "outfit": "outfit_2",
+          "pieces": [
+            "cape",
+            "shoulder_armour"
+          ],
+          "height": 1.08,
+          "build": 1.08,
+          "hair_length": 1.0,
+          "hair_colour": "#4a4a4f",
+          "eye_colour": "#3b2a1c",
+          "skin_colour": "#e3b591",
+          "outfit_colour": "#4b3a2a",
+          "piece_colour": "#3a3a40"
+        }
+      }
+    }
+  ],
+  "shots": [
+    {
+      "line": "line_02",
+      "line_start": 0.25,
+      "strength": 0.6,
+      "actions": [
+        {
+          "who": "tara",
+          "move": "guard",
+          "start": 0,
+          "target": null
+        }
+      ],
+      "effects": [
+        "rain"
+      ],
+      "id": "shot_03",
+      "seconds": 3.0,
+      "camera": "push_in_slow",
+      "frames": 72,
+      "focus": [
+        "tara"
+      ],
+      "direction": "whisper",
+      "seed": 3125252193,
+      "mouth": "mouth/line_02_test_tone-5d1c188ea9.json",
+      "key": "276d961edc0abd6db4f8ce0516057fb8e96eaec234bed69b1d5838162afc7789",
+      "first_frame": 0,
+      "audio": {
+        "file": "audio/line_02_test_tone-50bc97d599.wav",
+        "seconds": 1.8
+      },
+      "caption": "नहीं, गुरुजी। आज नहीं।"
+    },
+    {
+      "line": "line_04",
+      "line_start": 0.25,
+      "strength": 0.8,
+      "actions": [
+        {
+          "who": "tara",
+          "move": "power_up",
+          "start": 0,
+          "target": null
+        }
+      ],
+      "effects": [
+        "rain",
+        "shake_strong",
+        "energy_glow"
+      ],
+      "id": "shot_05",
+      "seconds": 3.0,
+      "camera": "snap_zoom",
+      "frames": 72,
+      "focus": [
+        "tara"
+      ],
+      "direction": "shout",
+      "seed": 1470937689,
+      "mouth": "mouth/line_04_test_tone-1ba53ace49.json",
+      "key": "31c3839ab230f3b13fd8ac3fe83567637f4fcdcd49429187f9d21d6ae8fd0270",
+      "first_frame": 72,
+      "audio": {
+        "file": "audio/line_04_test_tone-348711c861.wav",
+        "seconds": 1.9
+      },
+      "caption": "तो देखिए, मैंने क्या सीखा!"
+    },
+    {
+      "line": null,
+      "line_start": 0.25,
+      "strength": 0.6,
+      "actions": [
+        {
+          "who": "tara",
+          "move": "kick_high",
+          "start": 0.4,
+          "target": "rudra"
+        }
+      ],
+      "effects": [
+        "rain",
+        "speed_lines",
+        "impact_frame",
+        "shake_strong"
+      ],
+      "id": "shot_08",
+      "seconds": 2.5,
+      "camera": "low_side_track",
+      "frames": 60,
+      "focus": [
+        "tara",
+        "rudra"
+      ],
+      "direction": null,
+      "seed": 4085764772,
+      "mouth": null,
+      "key": "0aacdc899e22286277e2c74fb3c2816d9b102db75190ef4d192b8cf2c93fcd83",
+      "first_frame": 144,
+      "audio": null,
+      "caption": null
+    }
+  ],
+  "render": [
+    "shot_03",
+    "shot_05",
+    "shot_08"
+  ],
+  "output": "out"
+}

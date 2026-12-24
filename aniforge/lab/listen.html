@@ -1,0 +1,113 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Listening test: LANGUAGE</title>
+<style>
+  :root { color-scheme: light dark; --ink: light-dark(#1d2330, #eceff5); --soft: light-dark(#5a6275, #a4acbd); --page: light-dark(#f4f5f8, #14171e);
+          --card: light-dark(#fff, #1e222c); --line: light-dark(#cdd2dd, #3a4152); --main: light-dark(#a3202e, #f0808a); --on-main: light-dark(#fff, #1b0c0e); }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 1.0625rem/1.5 system-ui, "Noto Sans Devanagari", sans-serif; color: var(--ink); background: var(--page); }
+  main { max-width: 38rem; margin: 0 auto; padding: 2rem 1rem 4rem; }
+  h1 { font-size: 1.5rem; line-height: 1.25; margin: 0 0 1rem; }
+  section { background: var(--card); border: 1px solid var(--line); border-radius: .75rem; padding: 1.25rem; }
+  [hidden] { display: none !important; }
+  .sentence { font-size: 1.375rem; margin: .25rem 0 1rem; }
+  .soft { color: var(--soft); }
+  label { display: block; font-weight: 600; }
+  input, button { font: inherit; color: inherit; min-height: 2.75rem; border-radius: .5rem; border: 1px solid var(--line); background: transparent; padding: .5rem 1rem; }
+  input { width: 100%; margin: .25rem 0 1rem; }
+  button { cursor: pointer; }
+  button.main { background: var(--main); border-color: var(--main); color: var(--on-main); font-weight: 600; }
+  button:disabled { opacity: .45; cursor: default; }
+  :focus-visible { outline: 3px solid var(--main); outline-offset: 2px; }
+  .choices { display: grid; grid-template-columns: repeat(auto-fit, minmax(8rem, 1fr)); gap: .5rem; margin: 1rem 0 0; padding: 0; border: 0; }
+  legend { padding: 0; margin-bottom: .5rem; font-weight: 600; }
+  progress { width: 100%; accent-color: var(--main); }
+</style>
+</head>
+<body>
+<main>
+  <h1>How is it said?</h1>
+
+  <section id="start">
+    <p>You will hear the same LANGUAGE sentence many times. Each time, choose how it is spoken. Use headphones if you can.</p>
+    <p class="sentence" data-sentence></p>
+    <p class="soft">The voices are AI-generated. Nothing is sent anywhere: at the end you save a small file and give it to the person who asked you. Use a short code instead of your name.</p>
+    <form id="begin">
+      <label for="listener">Your code</label>
+      <input id="listener" required maxlength="20" pattern="[A-Za-z0-9_\-]+" title="Letters, digits, - and _ only" autocomplete="off">
+      <button class="main">Start</button>
+    </form>
+  </section>
+
+  <section id="test" hidden>
+    <p id="where" class="soft" aria-live="polite"></p>
+    <progress id="bar" value="0"></progress>
+    <p class="sentence" data-sentence></p>
+    <button id="play" class="main">Play</button>
+    <fieldset class="choices" id="choices"><legend>I heard</legend></fieldset>
+  </section>
+
+  <section id="end" hidden>
+    <p id="thanks" tabindex="-1">All done. Thank you! Save your answers and send the file back.</p>
+    <button id="save" class="main">Save my answers</button>
+  </section>
+  <p id="early" hidden><button id="stop">Stop here and save what I have</button></p>
+</main>
+<script>
+const data = /*DATA*/null;
+const $ = id => document.getElementById(id);
+const answers = [];
+const player = new Audio();
+let order = [], listener = "", saved = false;
+
+document.querySelectorAll("[data-sentence]").forEach(e => e.textContent = data.sentence);
+for (const [id, label] of data.directions) {
+  const button = document.createElement("button");
+  button.textContent = label;
+  button.disabled = true;
+  button.onclick = () => { answers.push({ clip: order[answers.length].id, heard: id }); player.pause(); show(); };
+  $("choices").append(button);
+}
+const allow = on => $("choices").querySelectorAll("button").forEach(b => b.disabled = !on);
+
+function show() {
+  if (answers.length === order.length) return finish();
+  $("where").textContent = `Clip ${answers.length + 1} of ${order.length}`;
+  $("bar").max = order.length;
+  $("bar").value = answers.length;
+  allow(false);
+  player.src = "data:audio/wav;base64," + order[answers.length].audio;
+  $("play").focus();
+}
+function finish() {
+  $("test").hidden = $("early").hidden = true;
+  $("end").hidden = false;
+  if (answers.length < order.length) $("thanks").textContent = `You answered ${answers.length} of ${order.length} clips. Thank you! Save your answers and send the file back.`;
+  $("thanks").focus();
+}
+$("begin").onsubmit = event => {
+  event.preventDefault();
+  listener = $("listener").value;
+  order = data.clips.map(c => [Math.random(), c]).sort((a, b) => a[0] - b[0]).map(p => p[1]);
+  $("start").hidden = true;
+  $("test").hidden = $("early").hidden = false;
+  show();
+};
+$("play").onclick = () => { player.currentTime = 0; player.play(); };
+player.onended = () => allow(true);
+$("stop").onclick = () => { player.pause(); finish(); };
+$("save").onclick = () => {
+  const link = document.createElement("a");
+  const file = { test: data.test, language: data.language, listener, answers };
+  link.href = URL.createObjectURL(new Blob([JSON.stringify(file, null, 2)], { type: "application/json" }));
+  link.download = `answers_${data.language}_${listener}.json`;
+  link.click();
+  saved = true;
+};
+addEventListener("beforeunload", event => { if (answers.length && !saved) event.preventDefault(); });
+</script>
+</body>
+</html>

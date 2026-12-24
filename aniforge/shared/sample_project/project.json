@@ -1,0 +1,166 @@
+{
+  "format": "aniforge.project",
+  "version": 1,
+  "title": "Sample: one shout, one kick",
+  "seed": 7,
+  "max_seconds": 60.0,
+  "idea": "Tara whispers, then shouts, then kicks.",
+  "characters": [
+    {
+      "id": "tara",
+      "name": "Tara",
+      "language": "hi-IN",
+      "description": "",
+      "source": {
+        "type": "maker",
+        "parts": {
+          "body": "female",
+          "hair": "hair_female",
+          "outfit": "outfit_1",
+          "pieces": [
+            "scarf",
+            "gloves"
+          ],
+          "height": 1.0,
+          "build": 1.0,
+          "hair_length": 1.0,
+          "hair_colour": "#c9ced6",
+          "eye_colour": "#8a2f2f",
+          "skin_colour": "#e3b591",
+          "outfit_colour": "#2d3a55",
+          "piece_colour": "#b3202c"
+        }
+      }
+    },
+    {
+      "id": "rudra",
+      "name": "Rudra",
+      "language": "mr-IN",
+      "description": "",
+      "source": {
+        "type": "maker",
+        "parts": {
+          "body": "male",
+          "hair": "hair_male",
+          "outfit": "outfit_2",
+          "pieces": [
+            "cape",
+            "shoulder_armour"
+          ],
+          "height": 1.08,
+          "build": 1.08,
+          "hair_length": 1.0,
+          "hair_colour": "#4a4a4f",
+          "eye_colour": "#3b2a1c",
+          "skin_colour": "#e3b591",
+          "outfit_colour": "#4b3a2a",
+          "piece_colour": "#3a3a40"
+        }
+      }
+    }
+  ],
+  "lines": [
+    {
+      "id": "line_02",
+      "who": "tara",
+      "direction": "whisper",
+      "sound": null,
+      "text": "नहीं, गुरुजी। आज नहीं।",
+      "meaning": "No, teacher. Not today.",
+      "takes": [
+        {
+          "id": "test_tone",
+          "file": "audio/line_02_test_tone.wav",
+          "mouth": "mouth/line_02_test_tone.json",
+          "seconds": 1.8,
+          "model": "test tone, not a Sarvam voice",
+          "speaker": ""
+        }
+      ],
+      "take": "test_tone"
+    },
+    {
+      "id": "line_04",
+      "who": "tara",
+      "direction": "shout",
+      "sound": null,
+      "text": "तो देखिए, मैंने क्या सीखा!",
+      "meaning": "Then see what I learned!",
+      "takes": [
+        {
+          "id": "test_tone",
+          "file": "audio/line_04_test_tone.wav",
+          "mouth": "mouth/line_04_test_tone.json",
+          "seconds": 1.9,
+          "model": "test tone, not a Sarvam voice",
+          "speaker": ""
+        }
+      ],
+      "take": "test_tone"
+    }
+  ],
+  "shots": [
+    {
+      "id": "shot_03",
+      "seconds": 3.0,
+      "camera": "push_in_slow",
+      "line": "line_02",
+      "line_start": 0.25,
+      "strength": 0.6,
+      "actions": [
+        {
+          "who": "tara",
+          "move": "guard",
+          "start": 0,
+          "target": null
+        }
+      ],
+      "effects": [
+        "rain"
+      ]
+    },
+    {
+      "id": "shot_05",
+      "seconds": 3.0,
+      "camera": "snap_zoom",
+      "line": "line_04",
+      "line_start": 0.25,
+      "strength": 0.8,
+      "actions": [
+        {
+          "who": "tara",
+          "move": "power_up",
+          "start": 0,
+          "target": null
+        }
+      ],
+      "effects": [
+        "rain",
+        "shake_strong",
+        "energy_glow"
+      ]
+    },
+    {
+      "id": "shot_08",
+      "seconds": 2.5,
+      "camera": "low_side_track",
+      "line": null,
+      "line_start": 0.25,
+      "strength": 0.6,
+      "actions": [
+        {
+          "who": "tara",
+          "move": "kick_high",
+          "start": 0.4,
+          "target": "rudra"
+        }
+      ],
+      "effects": [
+        "rain",
+        "speed_lines",
+        "impact_frame",
+        "shake_strong"
+      ]
+    }
+  ]
+}

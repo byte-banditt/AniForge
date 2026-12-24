@@ -1,0 +1,394 @@
+{
+  "format": "aniforge.catalogue",
+  "version": 1,
+  "_help": "IDs are the contract. null means: not measured yet. The Windows side fills clip, seconds, contact (seconds from the start of the move to the hit) and reach (metres between the two characters at contact).",
+  "directions": {
+    "neutral": {
+      "label": "Neutral",
+      "face": "calm",
+      "body": "still",
+      "camera": "fixed",
+      "effects": []
+    },
+    "whisper": {
+      "label": "Whisper",
+      "face": "narrow_eyes_small_mouth",
+      "body": "lean_in",
+      "camera": "push_in_slow",
+      "effects": []
+    },
+    "angry": {
+      "label": "Angry",
+      "face": "hard_brows_tight_mouth",
+      "body": "forward_tense",
+      "camera": "low_angle",
+      "effects": []
+    },
+    "shout": {
+      "label": "Shout",
+      "face": "wide_mouth_hard_brows",
+      "body": "chest_out_arms_back",
+      "camera": "snap_zoom",
+      "effects": [
+        "shake_strong"
+      ]
+    },
+    "sad": {
+      "label": "Sad",
+      "face": "low_brows_eyes_down",
+      "body": "shoulders_drop",
+      "camera": "pull_back_slow",
+      "effects": []
+    },
+    "fear": {
+      "label": "Fear",
+      "face": "wide_eyes",
+      "body": "lean_away",
+      "camera": "drift_slight",
+      "effects": []
+    },
+    "confused": {
+      "label": "Confused",
+      "face": "raised_brows",
+      "body": "head_tilt",
+      "camera": "fixed",
+      "effects": []
+    },
+    "happy": {
+      "label": "Happy",
+      "face": "smile_soft_eyes",
+      "body": "relaxed",
+      "camera": "push_in_gentle",
+      "effects": []
+    }
+  },
+  "sounds": {
+    "laugh": {
+      "label": "Laugh"
+    },
+    "cough": {
+      "label": "Cough"
+    }
+  },
+  "moves": {
+    "idle": {
+      "kind": "stance",
+      "label": "Idle",
+      "clip": null,
+      "seconds": null
+    },
+    "guard": {
+      "kind": "stance",
+      "label": "Guard stance",
+      "clip": null,
+      "seconds": null
+    },
+    "walk": {
+      "kind": "travel",
+      "label": "Walk",
+      "clip": null,
+      "seconds": null
+    },
+    "run": {
+      "kind": "travel",
+      "label": "Run",
+      "clip": null,
+      "seconds": null
+    },
+    "jump": {
+      "kind": "travel",
+      "label": "Jump",
+      "clip": null,
+      "seconds": null
+    },
+    "dodge": {
+      "kind": "defence",
+      "label": "Dodge",
+      "clip": null,
+      "seconds": null
+    },
+    "block": {
+      "kind": "defence",
+      "label": "Block",
+      "clip": null,
+      "seconds": null
+    },
+    "punch_jab": {
+      "kind": "attack",
+      "label": "Jab",
+      "clip": null,
+      "seconds": null,
+      "contact": null,
+      "reach": null,
+      "reaction": "hit_light"
+    },
+    "punch_cross": {
+      "kind": "attack",
+      "label": "Cross punch",
+      "clip": null,
+      "seconds": null,
+      "contact": null,
+      "reach": null,
+      "reaction": "hit_light"
+    },
+    "punch_heavy": {
+      "kind": "attack",
+      "label": "Heavy punch",
+      "clip": null,
+      "seconds": null,
+      "contact": null,
+      "reach": null,
+      "reaction": "hit_heavy"
+    },
+    "kick_low": {
+      "kind": "attack",
+      "label": "Low kick",
+      "clip": null,
+      "seconds": null,
+      "contact": null,
+      "reach": null,
+      "reaction": "hit_light"
+    },
+    "kick_high": {
+      "kind": "attack",
+      "label": "High kick",
+      "clip": null,
+      "seconds": null,
+      "contact": null,
+      "reach": null,
+      "reaction": "hit_heavy"
+    },
+    "kick_spin": {
+      "kind": "attack",
+      "label": "Spinning kick",
+      "clip": null,
+      "seconds": null,
+      "contact": null,
+      "reach": null,
+      "reaction": "thrown_back"
+    },
+    "final_blow": {
+      "kind": "attack",
+      "label": "Final blow",
+      "clip": null,
+      "seconds": null,
+      "contact": null,
+      "reach": null,
+      "reaction": "knockdown"
+    },
+    "hit_light": {
+      "kind": "reaction",
+      "label": "Light hit",
+      "clip": null,
+      "seconds": null
+    },
+    "hit_heavy": {
+      "kind": "reaction",
+      "label": "Heavy hit",
+      "clip": null,
+      "seconds": null
+    },
+    "thrown_back": {
+      "kind": "reaction",
+      "label": "Thrown back",
+      "clip": null,
+      "seconds": null
+    },
+    "knockdown": {
+      "kind": "reaction",
+      "label": "Knocked down",
+      "clip": null,
+      "seconds": null
+    },
+    "get_up": {
+      "kind": "recovery",
+      "label": "Get up",
+      "clip": null,
+      "seconds": null
+    },
+    "power_up": {
+      "kind": "recovery",
+      "label": "Power up",
+      "clip": null,
+      "seconds": null
+    }
+  },
+  "cameras": {
+    "fixed": {
+      "label": "Fixed"
+    },
+    "wide_two": {
+      "label": "Wide, both characters"
+    },
+    "close_up": {
+      "label": "Close-up"
+    },
+    "over_shoulder": {
+      "label": "Over the shoulder"
+    },
+    "low_angle": {
+      "label": "Low angle"
+    },
+    "low_side_track": {
+      "label": "Low side tracking"
+    },
+    "push_in_slow": {
+      "label": "Slow push in"
+    },
+    "push_in_gentle": {
+      "label": "Gentle push in"
+    },
+    "pull_back_slow": {
+      "label": "Slow pull back"
+    },
+    "snap_zoom": {
+      "label": "Snap zoom"
+    },
+    "drift_slight": {
+      "label": "Slight drift"
+    },
+    "orbit": {
+      "label": "Orbit"
+    }
+  },
+  "effects": {
+    "rain": {
+      "label": "Rain"
+    },
+    "rain_slow": {
+      "label": "Slowing rain"
+    },
+    "speed_lines": {
+      "label": "Speed lines"
+    },
+    "impact_frame": {
+      "label": "Impact frame"
+    },
+    "shock_ring": {
+      "label": "Shock ring"
+    },
+    "dust": {
+      "label": "Dust"
+    },
+    "energy_glow": {
+      "label": "Energy glow"
+    },
+    "shake_light": {
+      "label": "Light shake"
+    },
+    "shake_strong": {
+      "label": "Strong shake"
+    },
+    "title_card": {
+      "label": "Title"
+    }
+  },
+  "parts": {
+    "_help": "Only items pixiv itself lists as CC0. verified becomes true once the Windows side has loaded the item and saved its licence page.",
+    "body": {
+      "female": {
+        "label": "Female",
+        "source": "CC0 base model, female",
+        "verified": false
+      },
+      "male": {
+        "label": "Male",
+        "source": "CC0 base model, male",
+        "verified": false
+      }
+    },
+    "hair": {
+      "hair_female": {
+        "label": "Hair sample, female",
+        "source": "HairSample_Female",
+        "verified": false
+      },
+      "hair_male": {
+        "label": "Hair sample, male",
+        "source": "HairSample_Male",
+        "verified": false
+      }
+    },
+    "outfit": {
+      "outfit_1": {
+        "label": "Outfit 1",
+        "source": "beta AvatarSample_1",
+        "verified": false
+      },
+      "outfit_2": {
+        "label": "Outfit 2",
+        "source": "beta AvatarSample_2",
+        "verified": false
+      },
+      "outfit_3": {
+        "label": "Outfit 3",
+        "source": "beta AvatarSample_3",
+        "verified": false
+      },
+      "outfit_4": {
+        "label": "Outfit 4",
+        "source": "beta AvatarSample_4",
+        "verified": false
+      }
+    },
+    "pieces": {
+      "scarf": {
+        "label": "Scarf"
+      },
+      "cape": {
+        "label": "Cape"
+      },
+      "belt": {
+        "label": "Belt"
+      },
+      "shoulder_armour": {
+        "label": "Shoulder armour"
+      },
+      "gloves": {
+        "label": "Gloves"
+      }
+    },
+    "sliders": {
+      "height": {
+        "label": "Height",
+        "min": 0.9,
+        "max": 1.1,
+        "default": 1.0
+      },
+      "build": {
+        "label": "Build",
+        "min": 0.9,
+        "max": 1.1,
+        "default": 1.0
+      },
+      "hair_length": {
+        "label": "Hair length",
+        "min": 0.7,
+        "max": 1.2,
+        "default": 1.0
+      }
+    },
+    "colours": {
+      "hair_colour": {
+        "label": "Hair colour",
+        "default": "#2b2b33"
+      },
+      "eye_colour": {
+        "label": "Eye colour",
+        "default": "#6b4a2f"
+      },
+      "skin_colour": {
+        "label": "Skin colour",
+        "default": "#e3b591"
+      },
+      "outfit_colour": {
+        "label": "Outfit colour",
+        "default": "#39465e"
+      },
+      "piece_colour": {
+        "label": "Extra pieces colour",
+        "default": "#a3262a"
+      }
+    }
+  }
+}

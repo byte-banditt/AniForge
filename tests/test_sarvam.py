@@ -1,0 +1,258 @@
+import base64
+import copy
+import json
+import threading
+from pathlib import Path
+from types import SimpleNamespace as Reply
+
+import httpx
+import pytest
+from sarvamai.core.api_error import ApiError
+
+from aniforge.sarvam import director
+from aniforge.sarvam.budget import BudgetError, Ledger
+from aniforge.sarvam.client import Sarvam, SarvamError
+from aniforge.sarvam.voices import Flash, Preview
+from aniforge.shared import formats
+from aniforge.shared.formats import CATALOGUE, check_project, new_project
+from aniforge.shared.job import load_project
+
+SHARED = Path(__file__).parents[1] / "aniforge/shared"
+FILM = load_project(SHARED / "last_gate")
+WAV = (SHARED / "sample_project/audio/line_04_test_tone.wav").read_bytes()
+
+
+class FakeSdk:
+    def __init__(self, answers=(), error=None):
+        self.answers, self.error, self.sent = list(answers), error, []
+        self.chat = Reply(completions_v2=self._chat)
+        self.text_to_speech = Reply(convert=self._speak)
+        self.speech_to_text = Reply(transcribe=self._listen)
+
+    def _record(self, request):
+        self.sent.append(request)
+        if self.error:
+            raise self.error
+
+    def _chat(self, **request):
+        self._record(request)
+        content, reason = self.answers.pop(0), "stop"
+        return Reply(choices=[Reply(finish_reason=reason, message=Reply(content=content if isinstance(content, str) else json.dumps(content)))],
+                     usage=Reply(prompt_tokens=1000, completion_tokens=2000))
+
+    def _speak(self, **request):
+        self._record(request)
+        return Reply(audios=[base64.b64encode(WAV).decode()])
+
+    def _listen(self, **request):
+        self._record(request)
+        return Reply(transcript="नमस्ते", language_code="hi-IN")
+
+
+@pytest.fixture
+def make(tmp_path):
+    def build(*answers, error=None, voice=None, **limits):
+        return Sarvam(key="secret-key", ledger=Ledger(tmp_path / "ledger.jsonl", **limits), voice_model=voice or Flash(), sdk=FakeSdk(answers, error))
+    return build
+
+
+def test_budget_keeps_the_film_reserve(tmp_path):
+    ledger = Ledger(tmp_path / "l.jsonl", limit=10, film_reserve=4)
+    with ledger.request("a", 5):
+        assert ledger.summary()["in_progress"] == 5
+    with pytest.raises(BudgetError):
+        with ledger.request("b", 2):
+            pass
+    with ledger.request("c", 3, "film"):
+        pass
+    state = ledger.summary()
+    assert (state["spent"], state["film_reserve"], state["available"], state["available_for_film"]) == (8, 1, 1, 2)
+
+
+def test_budget_after_failures(tmp_path):
+    ledger = Ledger(tmp_path / "l.jsonl", limit=10, film_reserve=0)
+    for error in (ApiError(status_code=400, body={}), ApiError(status_code=500, body={}), TimeoutError()):
+        with pytest.raises(type(error)):
+            with ledger.request("x", 2):
+                raise error
+    assert ledger.summary()["spent"] == 4  # the refused request is free, the two unclear ones count
+
+
+def test_budget_holds_when_many_threads_ask_at_once(tmp_path):
+    ledgers, done = [Ledger(tmp_path / "l.jsonl", limit=5, film_reserve=0) for _ in range(12)], []
+
+    def spend(ledger):
+        try:
+            with ledger.request("x", 1):
+                done.append(1)
+        except BudgetError:
+            pass
+
+    threads = [threading.Thread(target=spend, args=(l,)) for l in ledgers]
+    [t.start() for t in threads], [t.join() for t in threads]
+    assert len(done) == 5 and ledgers[0].summary()["spent"] == 5
+
+
+def test_nothing_is_sent_when_the_budget_is_gone(make, tmp_path):
+    sarvam = make(limit=0.001, film_reserve=0)
+    with pytest.raises(BudgetError):
+        sarvam.speak("नमस्ते", "hi-IN", "ishita_hi_social", "shout", path=tmp_path / "a.wav")
+    assert sarvam._sdk.sent == []
+
+
+def test_speak_with_flash_sends_no_tags(make, tmp_path):
+    sarvam = make()
+    shout = sarvam.speak("ये वार!", "hi-IN", "ishita_hi_social", "shout", "laugh", 1.0, tmp_path / "a.wav")
+    sarvam.speak("ये वार!", "hi-IN", "ishita_hi_social", "whisper", None, 1.0, tmp_path / "b.wav")
+    first, second = sarvam._sdk.sent
+    assert first["text"] == "ये वार!" and first["model"] == "bulbul:v4-flash"
+    assert first["loudness"] > 2 > 1 > second["loudness"] and shout["seconds"] == 1.9
+    assert first["request_options"]["max_retries"] == 0
+    for direction in CATALOGUE["directions"]:
+        r = Flash().request("x", "hi-IN", "v", direction, None, 1.0)
+        assert 0.5 <= r["pace"] <= 2 and -0.5 <= r["pitch"] <= 0.5 and 0.1 <= r["loudness"] <= 2.5 and 0.01 <= r["temperature"] <= 1
+
+
+def test_preview_model_stays_private(make, tmp_path):
+    config = json.loads((Path(__file__).parents[1] / "preview.local.example.json").read_text(encoding="utf-8"))
+    config["model"], config["directions"]["shout"], config["sounds"]["cough"] = "hidden-model-x", "<loud>{text}", "{text}<cough>"
+    (tmp_path / "p.json").write_text(json.dumps(config))
+    voice = Preview(tmp_path / "p.json")
+    used = make(voice=voice).speak("वार", "hi-IN", "v", "shout", "cough", path=tmp_path / "a.wav")
+    assert "hidden-model-x" not in json.dumps(used) and "hidden-model-x" not in (tmp_path / "ledger.jsonl").read_text()
+    assert voice.request("वार", "hi-IN", "v", "shout", "cough", 1)["text"] == "<loud>वार<cough>"
+    broken = make(voice=voice, error=ApiError(status_code=400, body={"error": {"message": "no access to hidden-model-x for secret-key"}}))
+    with pytest.raises(SarvamError) as caught:
+        broken.speak("वार", "hi-IN", "v", "shout", path=tmp_path / "a.wav")
+    assert "hidden" not in str(caught.value) and "secret-key" not in str(caught.value) and caught.value.__cause__ is None
+
+
+@pytest.mark.parametrize("error, words", [
+    (ApiError(status_code=403, body={}), "API key"), (ApiError(status_code=402, body=None), "used up"),
+    (ApiError(status_code=503, body="busy"), "HTTP 503"), (httpx.ConnectTimeout("x"), "internet"),
+])
+def test_errors_are_plain_sentences(make, tmp_path, error, words):
+    with pytest.raises(SarvamError, match=words):
+        make(error=error).speak("वार", "hi-IN", "v", "shout", path=tmp_path / "a.wav")
+
+
+def test_listen(make):
+    sarvam = make()
+    assert sarvam.listen(SHARED / "sample_project/audio/line_04_test_tone.wav") == ("नमस्ते", "hi-IN")
+    assert sarvam._sdk.sent[0]["model"] == "saaras:v4"
+
+
+STORY = {"title": "The Gate", "story": "They fight.", "characters": [{"name": "Tārā", "description": "d"}, {"name": "Rudra", "description": "d"}],
+         "lines": [{"who": n % 2 + 1, "direction": "shout", "sound": None, "meaning": f"Line {n}"} for n in range(4)]}
+HINDI = {"line_01": {"english": "x", "hindi": "रुको!"}, "line_03": {"english": "x", "hindi": "अब बस।"}}
+MARATHI = {"line_02": {"english": "x", "marathi": "नाही!"}, "line_04": {"english": "x", "marathi": "जा आता."}}
+SLOTS = ["opening", "line_01", "line_02", "fight_1", "fight_2", "line_03", "final_fight", "line_04"]
+
+
+def raw_shot(slot, **change):
+    move = "kick_high" if "fight" in slot else "guard"
+    return {"seconds": 2.5, "camera": "fixed", "actions": [{"who": "tara", "move": move, "start": 0.2}], "effects": ["rain"], "strength": 0.7, **change}
+
+
+def raw_shots(**changes):
+    return {slot: raw_shot(slot, **changes.get(slot, {})) for slot in SLOTS}
+
+
+def test_script_is_built_by_the_app_from_small_answers(make):
+    sarvam = make(STORY, HINDI, MARATHI, raw_shots())
+    script = director.write_script(sarvam, "idea")
+    project = director.apply_script(new_project(), script, "idea")
+    assert check_project(project) == [] and [c["id"] for c in project["characters"]] == ["tara", "rudra"]
+    assert [line["text"] for line in project["lines"]] == ["रुको!", "नाही!", "अब बस।", "जा आता."]
+    assert [shot["line"] for shot in project["shots"]] == [None, "line_01", "line_02", None, None, "line_03", None, "line_04"]
+    assert [shot["actions"][0]["target"] for shot in project["shots"]] == [None, None, None, "rudra", "rudra", None, "rudra", None]
+    assert sarvam.ledger.summary()["spent"] == pytest.approx(4 * (0.01 + 0.05))
+
+
+def test_places_match_the_shape_of_the_film():
+    assert director._places([f"line_0{n}" for n in range(1, 5)], True, False) == SLOTS
+    assert director._places(["line_01"], True, False) == ["opening", "line_01", "fight_1", "fight_2", "final_fight"]
+    assert director._places(["line_01", "line_02"], False, True) == ["opening", "line_01", "line_02"]
+
+
+def test_a_bad_answer_gets_one_more_try_with_the_problems(make):
+    peace = raw_shots(fight_1={"actions": []})
+    sarvam = make(STORY, HINDI, MARATHI, peace, raw_shots())
+    assert len(director.write_script(sarvam, "idea")["shots"]) == 8
+    assert "fight_1: this shot needs an attack." in sarvam._sdk.sent[-1]["messages"][-1]["content"]
+
+
+def test_a_plan_that_fails_twice_goes_to_the_user(make):
+    bad = raw_shots(opening={"camera": "drone"})
+    sarvam = make(STORY, HINDI, MARATHI, bad, bad, raw_shots())
+    with pytest.raises(director.PlanError, match="'drone' is not in the catalogue") as caught:
+        director.write_script(sarvam, "idea")
+    assert len(caught.value.plan["shots"]) == 8 and len(sarvam._sdk.sent) == 5
+
+
+def test_a_cut_off_answer_is_asked_for_again_but_not_for_ever(make):
+    assert director.write_script(make("{", STORY, "not json", "", HINDI, MARATHI, raw_shots()), "idea")
+    sarvam = make(*["{"] * 9)
+    with pytest.raises(SarvamError, match="agreed format"):
+        director.write_script(sarvam, "idea")
+    assert len(sarvam._sdk.sent) == 3
+
+
+def test_words_must_be_in_the_right_script(make):
+    empty = {"line_01": {"english": "x", "hindi": "..."}, "line_03": {"english": "x", "hindi": "Bas."}}
+    sarvam = make(STORY, empty, HINDI, MARATHI, raw_shots())
+    assert director.write_script(sarvam, "idea")["lines"][0]["text"] == "रुको!"
+    assert "line_01: write the words of this line in Hindi." in sarvam._sdk.sent[2]["messages"][-1]["content"]
+
+
+def test_junk_from_the_model_is_refused(make):
+    for junk in ([], {}, {**STORY, "lines": [{"who": 9}]}, {**STORY, "characters": []}, {**STORY, "lines": "import os"}):
+        with pytest.raises(director.PlanError, match="format"):
+            director.write_script(make(junk, junk), "idea")
+
+
+def test_names_become_safe_ids():
+    assert [director._name_id(n, []) for n in ("Tārā", "../../etc", "तारा", "A B", "9lives")] == ["tara", "etc", "character", "a_b", "character"]
+    assert director._name_id("Tara", ["tara"]) == "tara_2"
+
+
+def raw_edit(shot_id, **change):
+    shot = next(s for s in FILM["shots"] if s["id"] == shot_id)
+    line = next((l for l in FILM["lines"] if l["id"] == shot["line"]), None)
+    keep = {k: shot[k] for k in ("seconds", "camera", "effects", "strength")} | {"actions": [{k: a[k] for k in ("who", "move", "start")} for a in shot["actions"]]}
+    answer = {"summary": "s", "shot": {**keep, **{k: v for k, v in change.items() if k in keep}}}
+    return answer | ({"line": {k: change.get(k, line[k]) for k in ("direction", "sound", "meaning", "text")}} if line else {})
+
+
+def test_edit_changes_one_shot_and_drops_the_old_voice(make):
+    project = copy.deepcopy(FILM)
+    project["lines"][1]["take"] = "take_1"
+    edit = director.propose_edit(make(raw_edit("shot_03", direction="shout", strength=1.0)), project, "shot_03", "angrier")
+    after = director.apply_edit(project, edit)
+    assert after["lines"][1]["direction"] == "shout" and after["lines"][1]["take"] is None
+    assert project["lines"][1]["take"] == "take_1"  # the original is untouched, so undo works
+    assert [s["id"] for s, old in zip(after["shots"], project["shots"]) if s != old] == ["shot_03"]
+
+
+def test_edit_of_the_picture_keeps_the_voice(make):
+    project = copy.deepcopy(FILM)
+    project["lines"][1]["take"] = "take_1"
+    after = director.apply_edit(project, director.propose_edit(make(raw_edit("shot_03", camera="orbit")), project, "shot_03", "circle her"))
+    assert after["lines"][1]["take"] == "take_1" and after["shots"][2]["camera"] == "orbit"
+
+
+def test_edit_that_changes_nothing_is_not_accepted(make):
+    sarvam = make(raw_edit("shot_08"), raw_edit("shot_08", effects=["rain", "dust"]))
+    assert "dust" in director.propose_edit(sarvam, FILM, "shot_08", "more dust")["shot"]["effects"]
+    assert "Nothing has changed" in sarvam._sdk.sent[1]["messages"][-1]["content"]
+
+
+def test_parts(make):
+    parts = FILM["characters"][0]["source"]["parts"]
+    wishes = [{"wish": "wings", "expressed_by": "nothing", "nearest": "cape"}, {"wish": "tall", "expressed_by": "height", "nearest": "tall"}]
+    assert director.choose_parts(make({"wishes": wishes, "parts": parts}), "wings")["not_available"] == [{"asked": "wings", "nearest": "cape"}]
+
+
+def test_schemas_only_offer_what_the_catalogue_has():
+    alone = json.dumps(formats.shots_schema(["tara"], ["opening"]))
+    assert "punch_jab" not in alone and "punch_jab" in json.dumps(formats.shots_schema(["tara", "rudra"], ["opening"]))

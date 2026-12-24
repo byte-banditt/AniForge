@@ -1,0 +1,70 @@
+"""How a voice direction becomes a request, for the public Flash model and for the private preview model."""
+
+import json
+
+from .. import config
+from ..shared.formats import CATALOGUE
+
+FLASH_MODEL = "bulbul:v4-flash"
+FLASH_CREDITS = 2.0  # per 1,000 characters
+
+# Flash has no documented emotion tags, so it gets none. (pace, pitch, loudness, temperature) at full strength.
+# These are starting values chosen by reasoning, to be tuned by ear after the pilot.
+FLASH = {
+    "neutral": (1.00, 0.00, 1.0, 0.6), "whisper": (0.85, -0.10, 0.4, 0.5), "angry": (1.12, -0.12, 1.7, 0.9), "shout": (1.10, 0.20, 2.3, 1.0),
+    "sad": (0.80, -0.15, 0.8, 0.8), "fear": (1.20, 0.20, 0.9, 1.0), "confused": (0.92, 0.12, 1.0, 0.8), "happy": (1.08, 0.15, 1.2, 0.9),
+}
+FLASH_VOICES = {
+    "hi-IN": ["ishita_hi_social", "simran_hi_social_excited", "sanchita_hi_social", "shubh_hi_stories_dramatic", "advait_hi_character", "mukul_hi_suspense"],
+    "mr-IN": ["mukul_mr_stories", "soham_mr_narration", "nilesh_mr_conversation", "rupali_mr_stories", "ishita_mr_conversational", "neha_mr_narration"],
+}
+
+
+class VoiceModel:
+    extra_parameters = {}
+    private_strings = ()
+
+    def __init__(self, name, model, credits, voices):
+        self.name, self.model, self.credits, self.voices = name, model, credits, voices
+
+    def cost(self, text):
+        return len(text) * self.credits / 1000
+
+
+class Flash(VoiceModel):
+    def __init__(self):
+        super().__init__("Bulbul v4 Flash", FLASH_MODEL, FLASH_CREDITS, FLASH_VOICES)
+
+    def request(self, text, language, speaker, direction, sound, strength):
+        """Strength moves each value from normal (0) to the full direction (1)."""
+        settings = {}
+        for key, normal, full in zip(("pace", "pitch", "loudness", "temperature"), FLASH["neutral"], FLASH[direction]):
+            settings[key] = round(normal + (full - normal) * strength, 3)
+        return {"text": text, "language_code": language, "speaker": speaker, "model": self.model, **settings}
+
+
+class Preview(VoiceModel):
+    """Everything private comes from preview.local.json, so the code can be public."""
+
+    def __init__(self, path=None):
+        path = path or config.PREVIEW_FILE
+        if not path.exists():
+            raise ValueError("The preview voice model needs preview.local.json. Copy preview.local.example.json and fill it in.")
+        data = json.loads(path.read_text(encoding="utf-8"))
+        missing = [d for d in CATALOGUE["directions"] if d not in data["directions"]] + [s for s in CATALOGUE["sounds"] if s not in data["sounds"]]
+        if missing:
+            raise ValueError(f"preview.local.json has no entry for: {', '.join(missing)}")
+        super().__init__("Sarvam's latest TTS model", data["model"], float(data["credits_per_1000_characters"]), data["voices"])
+        self.directions, self.sounds = data["directions"], data["sounds"]
+        self.extra_parameters = data.get("extra_parameters", {})
+        self.private_strings = [data["model"], *data.get("secret_strings", [])]
+
+    def request(self, text, language, speaker, direction, sound, strength):
+        """Tags carry the direction. The strength only acts on face, body and camera with this model."""
+        if sound:
+            text = self.sounds[sound].replace("{text}", text)
+        return {"text": self.directions[direction].replace("{text}", text), "language_code": language, "speaker": speaker, "model": self.model}
+
+
+def load_voice_model(name):
+    return Preview() if name == "preview" else Flash()
