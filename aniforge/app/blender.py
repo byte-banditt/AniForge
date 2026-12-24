@@ -29,7 +29,7 @@ class Blender:
         if not self.blender.is_file():
             raise BlenderError(f"Blender was not found at {self.blender}. Choose it in Settings.")
         if not self.script.is_file():
-            raise BlenderError("The renderer (aniforge/blender/render_job.py) is not in this copy yet. It comes from the Windows side.")
+            raise BlenderError("The renderer (aniforge/blender/render_job.py) is missing from this copy of AniForge. Download the complete program again.")
         self._stopped.clear()
         self._process = subprocess.Popen(command(self.blender, self.script, *arguments), stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
                                          stderr=subprocess.STDOUT, text=True, encoding="utf-8", errors="replace")

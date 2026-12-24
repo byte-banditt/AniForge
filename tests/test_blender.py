@@ -25,7 +25,7 @@ def test_missing_pieces_are_explained(tmp_path):
     with pytest.raises(BlenderError, match="Choose it in Settings"):
         Blender(tmp_path / "none").run()
     (tmp_path / "blender").write_text("")
-    with pytest.raises(BlenderError, match="Windows side"):
+    with pytest.raises(BlenderError, match="missing from this copy"):
         Blender(tmp_path / "blender", tmp_path / "none.py").run()
 
 

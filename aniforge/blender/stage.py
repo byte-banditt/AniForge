@@ -1,0 +1,312 @@
+"""The courtyard, the light, the twelve cameras and the ten effects."""
+
+import math
+import random
+
+import bpy
+import numpy as np
+from mathutils import Matrix, Vector
+
+from look import Nodes, behind, glow, mesh_object, move_points, painted, set_impact, toon
+
+FPS = 24
+STONE, STONE_LOW, WOOD = (.118, .135, .200, 1), (.095, .108, .168, 1), (.135, .058, .036, 1)
+
+
+def box(centre, size, slope=0.0):
+    x, y, z = np.array(size) / 2
+    s = 1 - slope
+    points = np.array([(-x, -y, -z), (x, -y, -z), (x, y, -z), (-x, y, -z), (-x * s, -y * s, z), (x * s, -y * s, z), (x * s, y * s, z), (-x * s, y * s, z)]) + centre
+    return points, [(3, 2, 1, 0), (4, 5, 6, 7), (0, 1, 5, 4), (1, 2, 6, 5), (2, 3, 7, 6), (3, 0, 4, 7)]
+
+
+def boxes(items):
+    points, faces = [], []
+    for number, item in enumerate(items):
+        p, f = box(*item)
+        points.append(p)
+        faces += [tuple(i + number * 8 for i in face) for face in f]
+    return np.concatenate(points), faces
+
+
+def courtyard(where):
+    """A walled yard, 15 by 12 metres. The gate is in the middle of the back wall, behind the fighters."""
+    def add(name, items, material):
+        return mesh_object(name, *boxes(items), material, smooth=False, where=where)
+    mesh_object("ground", [(-12, -11, 0), (12, -11, 0), (12, 9, 0), (-12, 9, 0)], [(0, 1, 2, 3)],
+                       painted("paving", (.120, .142, .215, 1), (.100, .120, .188, 1), .55, (1.25, .85, (0, 0, .0)), light=True), smooth=False, where=where)
+    wall = painted("wall", STONE, STONE_LOW, .8, (.95, .42, (math.pi / 2, 0, 0)))
+    side = painted("side wall", STONE_LOW, None, .8, (.95, .42, (math.pi / 2, 0, math.pi / 2)))
+    trim, wood, iron = painted("coping", (.155, .175, .250, 1)), painted("wood", WOOD, None, 2.5, (4.0, .30, (0, math.pi / 2, 0))), painted("iron", (.030, .032, .050, 1))
+    lamp = glow("lamp", (1.0, .50, .16, 1), 1.7)
+    add("back wall", [((-5.1, 5.2, 1.6), (7.2, .6, 3.2)), ((5.1, 5.2, 1.6), (7.2, .6, 3.2)), ((0, 5.2, 4.3), (3.2, .6, 1.2))], wall)
+    add("side walls", [((-8.4, -1, 1.6), (.6, 13, 3.2)), ((8.4, -1, 1.6), (.6, 13, 3.2)), ((0, -8.6, 1.6), (17, .6, 3.2))], side)
+    copings = [((-5.1, 5.15, 3.28), (7.2, .9, .20)), ((5.1, 5.15, 3.28), (7.2, .9, .20)), ((-8.35, -1, 3.28), (.9, 13, .20)), ((8.35, -1, 3.28), (.9, 13, .20))]
+    copings += [((x, 5.0, 3.62), (.55, .7, .48)) for x in (-8, -6.9, -5.8, -4.7, -3.6, 3.6, 4.7, 5.8, 6.9, 8)]
+    copings += [((sign * 8.35, y, 3.62), (.7, .55, .48)) for sign in (-1, 1) for y in (3.4, 2.2, 1.0, -.2, -1.4, -2.6, -3.8, -5.0)]
+    add("copings", copings, trim)
+    add("gate posts", [((sign * 1.95, 4.95, 2.35), (.70, 1.0, 4.7), .06) for sign in (-1, 1)] + [((0, 4.95, 4.95), (5.6, 1.3, .30)), ((0, 4.95, 5.35), (4.5, 1.0, .5), .25)], trim)
+    add("gate", [((sign * .80, 5.05, 1.85), (1.60, .16, 3.7)) for sign in (-1, 1)], wood)
+    add("gate iron", [((sign * .80, 4.95, z), (1.60, .06, .16)) for sign in (-1, 1) for z in (.6, 1.85, 3.1)] + [((0, 4.96, 1.85), (.05, .05, 3.7))] + [((sign * .14, 4.92, 1.7), (.07, .10, .55)) for sign in (-1, 1)], iron)
+    posts = [(-3.2, 4.3), (3.2, 4.3), (-7.5, 1.6), (7.5, 1.6), (-7.5, -3.0), (7.5, -3.0)]
+    add("lamp posts", [((x, y, 1.0), (.26, .26, 2.0), .25) for x, y in posts] + [((x, y, 2.52), (.52, .52, .10), .5) for x, y in posts], iron)
+    add("lamps", [((x, y, 2.25), (.30, .30, .44), .1) for x, y in posts], lamp)
+    far = glow("towers", (.070, .092, .165, 1))
+    add("towers", [((-10, 17, 5), (3.4, 3, 10), .12), ((-10, 17, 10.8), (4.4, 4, 1.6), .7), ((8, 20, 6), (4, 3, 12), .10), ((8, 20, 13), (5.2, 4, 2.2), .75), ((15, 14, 4), (5, 3, 8), .1), ((-18, 12, 4), (5, 3, 9), .1),
+                   ((-16, -4, 4), (3, 5, 9), .1), ((17, -3, 5), (3, 5, 10), .1)], far)
+    sky = bpy.data.materials.new("sky")
+    sky.use_nodes = True
+    sky.node_tree.nodes.clear()
+    n = Nodes(sky.node_tree)
+    height = n.math("DIVIDE", n.add("SeparateXYZ", n.add("NewGeometry").outputs["Position"]).outputs[2], 26)
+    cloud = n.add("TexNoise", n.add("NewGeometry").outputs["Position"])
+    cloud.inputs["Scale"].default_value = .085
+    tone = n.mix(n.math("MINIMUM", n.math("MAXIMUM", height, 0), 1), (.115, .155, .255, 1), (.022, .030, .070, 1))
+    tone = n.mix(n.math("MULTIPLY", n.math("GREATER_THAN", cloud.outputs[0], .53), .45), tone, (.135, .165, .250, 1))
+    n.tree.links.new(n.add("Emission", tone).outputs[0], n.add("OutputMaterial").inputs[0])
+    angle = np.linspace(0, 2 * np.pi, 33)[:-1]
+    ring = [(math.cos(a) * 34, math.sin(a) * 34, z) for z in (-2, 26) for a in angle] + [(0, 0, 34)]
+    sky_dome = mesh_object("sky", ring, [(i, (i + 1) % 32, (i + 1) % 32 + 32, i + 32) for i in range(32)] + [(i + 32, (i + 1) % 32 + 32, 64) for i in range(32)], sky, where=where)
+    sky_dome.visible_shadow = False
+
+
+# --- cameras ---
+
+def camera_plan(kind, people, focus, length, moment):
+    """Returns look(t) -> (camera position, point it looks at, field of view in degrees). t is 0 to `length`.
+
+    people: {id: object with place, ahead, size, and the smooth tracks still(t), head(t) and root(t)}.
+    The camera stays on one side of the fight, so left stays left.
+    moment: when something happens (the line starts, a hit lands), for the snap zoom.
+    """
+    who = people[focus[0]]
+    other = next((p for name, p in people.items() if name != focus[0]), None)
+    beside, size = Vector((0, -1, 0)), who.size
+
+    def front(t, far, turn, height, fov, drop, follow=False):
+        """Three quarters from the front, `far` metres from the face."""
+        at = who.head(t) if follow else who.still(t)
+        way = who.ahead * math.cos(math.radians(turn)) + beside * math.sin(math.radians(turn))
+        return at + way * far * size + Vector((0, 0, height)), at - Vector((0, 0, drop)), fov
+
+    def wide(t, height, aim, room):
+        """Everybody from head to foot, also when somebody walks in or flies away."""
+        across = [p.root(t).x for p in people.values()]
+        middle, broad = (min(across) + max(across)) / 2, max(across) - min(across)
+        return Vector((middle, -min(7.6, max(3.6, (broad + room) * 1.42)), height)), Vector((middle, 0, aim)), 40
+
+    f = lambda t: t / length
+    if kind == "wide_two":
+        return lambda t: wide(t, 1.30, .98, 1.75 - .15 * f(t))
+    if kind == "close_up":
+        return lambda t: front(t, 1.05, 30, .02, 32, .03)
+    if kind == "over_shoulder" and other:
+        def shoulder(t):
+            a, b = who.still(t), other.still(t)
+            return b + (b - a).normalized() * .95 + beside * .52 + Vector((0, 0, .10)), a - Vector((0, 0, .18)) + beside * .10, 36
+        return shoulder
+    if kind == "low_angle":
+        def low(t):
+            at, target, fov = front(t, 1.75, 36, 0, 46, .16)
+            return Vector((at.x, at.y, .55 + .05 * f(t))), target, fov
+        return low
+    if kind == "low_side_track":
+        def track(t):
+            gap = min(3.2, max(.9, abs(who.root(t).x - other.root(t).x))) if other else .6
+            x = who.root(t).x + who.ahead.x * gap / 2
+            return Vector((x - .40 * who.ahead.x, -(2.25 + gap * .88), .48)), Vector((x, 0, 1.02)), 44
+        return track
+    if kind == "push_in_slow":
+        return lambda t: front(t, 1.55 - .55 * f(t), 32, .02, 36, .09 - .04 * f(t))
+    if kind == "push_in_gentle":
+        return lambda t: front(t, 1.55 - .16 * f(t), 32, .02, 36, .09 - .02 * f(t))
+    if kind == "pull_back_slow":
+        return lambda t: front(t, 1.35 + .75 * f(t), 34, .06 + .10 * f(t), 38, .06 + .16 * f(t), follow=True)
+    if kind == "snap_zoom":
+        def snap(t):
+            go = min(1, max(0, (t - moment) * FPS / 4))
+            go = go * go * (3 - 2 * go) + .08 * math.sin(math.pi * min(1, max(0, (t - moment) * FPS / 5 - .8)))
+            return front(t, 2.3, 32, -.10, 50 - 27 * go - .6 * max(0, t - moment), .16 - .13 * go)
+        return snap
+    if kind == "drift_slight":
+        return lambda t: front(t, 1.6, 28 + 7 * f(t), .02, 36, .08)
+    if kind == "orbit":
+        def around(t):
+            both = other and len(focus) > 1
+            at = (who.still(t) + other.still(t)) / 2 if both else who.still(t)
+            a, far = math.radians(-115 + 50 * f(t)), 4.4 if both else 2.4
+            return Vector((at.x + math.cos(a) * far, at.y + math.sin(a) * far, at.z * .9)), Vector((at.x, at.y, at.z * .72)), 40
+        return around
+    if len(focus) > 1:  # "fixed" on both
+        return lambda t: wide(t, 1.4, 1.05, 1.1)
+    return lambda t: front(t, 1.6, 32, .02, 36, .10)
+
+
+def shake(t, starts, strength, seed):
+    """A jolt that fades. Slow noise, so it reads as a shaken camera and not as flicker."""
+    x = y = 0.0
+    for start in starts:
+        age = t - start
+        if age >= 0:
+            power = strength * math.exp(-age * 4.5)
+            x += power * math.sin(age * 61 + seed % 7)
+            y += power * math.sin(age * 73 + seed % 5 + 1.3)
+    return x, y
+
+
+# --- effects ---
+
+class Effects:
+    """All effects of one shot. `hits` are (film time, world point), in order. Without a hit, effects start at `spot` at once.
+    `glowing` is the character that gets the aura."""
+
+    def __init__(self, shot, where, hits, spot, glowing, camera):
+        self.names, self.hits, self.length, self.seed = set(shot["effects"]), hits or [(0.0, spot)], shot["frames"] / FPS, shot["seed"]
+        self.struck, self.random = bool(hits), random.Random(self.seed)
+        white = glow("white", (.86, .92, 1, 1))
+        if self.names & {"rain", "rain_slow"}:
+            r = self.random
+            self.drops = np.array([(r.uniform(-8, 8), r.uniform(-7.5, 5), r.uniform(0, 7), r.uniform(.22, .42), r.uniform(8.5, 11)) for _ in range(1500)])
+            n = len(self.drops)
+            self.rain = mesh_object("rain", np.zeros((n * 3, 3)), [(i * 3, i * 3 + 1, i * 3 + 2) for i in range(n)], glow("rain", (.42, .52, .74, 1)), smooth=False, where=where)
+            self.splashes = np.array([(r.uniform(-7, 7), r.uniform(-6.5, 4.6), r.uniform(0, 1)) for _ in range(170)])
+            m, k = len(self.splashes), 10
+            self.rings = mesh_object("splashes", np.zeros((m * k * 2, 3)), [(b + i, b + (i + 1) % k, b + k + (i + 1) % k, b + k + i) for b in range(0, m * k * 2, k * 2) for i in range(k)],
+                                     glow("splash", (.30, .38, .56, 1)), smooth=False, where=where)
+        if "speed_lines" in self.names:
+            self.streaks = mesh_object("speed lines", np.zeros((60 * 3, 3)), [(i * 3, i * 3 + 1, i * 3 + 2) for i in range(60)], white, smooth=False, where=where)
+        if "impact_frame" in self.names:
+            self.dome = mesh_object("impact", [(-1, -1, -30), (1, -1, -30), (1, 1, -30), (-1, 1, -30)], [(0, 1, 2, 3)], glow("impact", (1, 1, 1, 1)), smooth=False, where=where)
+            self.rays = mesh_object("impact rays", np.zeros((40 * 3, 3)), [(i * 3, i * 3 + 1, i * 3 + 2) for i in range(40)], glow("impact ray", (0, 0, 0, 1)), smooth=False, where=where)
+        if "shock_ring" in self.names:
+            k = 48
+            self.ring = mesh_object("shock ring", np.zeros((k * 2, 3)), [(i, (i + 1) % k, k + (i + 1) % k, k + i) for i in range(k)], white, smooth=False, where=where)
+        if "dust" in self.names:
+            r = self.random
+            self.puffs = [(r.uniform(0, 2 * math.pi), r.uniform(.20, 1.0), r.uniform(.18, .42), r.uniform(0, .10)) for _ in range(16)]
+            unit = [(math.cos(a) * math.cos(b), math.sin(a) * math.cos(b), math.sin(b)) for b in np.linspace(-1.5, 1.5, 7) for a in np.linspace(0, 2 * np.pi, 12, endpoint=False)]
+            self.unit = np.array(unit)
+            faces = [(o + j * 12 + i, o + j * 12 + (i + 1) % 12, o + (j + 1) * 12 + (i + 1) % 12, o + (j + 1) * 12 + i) for o in range(0, 16 * 84, 84) for j in range(6) for i in range(12)]
+            self.dust = mesh_object("dust", np.zeros((16 * 84, 3)), faces, toon("dust", (.20, .225, .32, 1), (.70, .72, .84, 1), rim=0), where=where)
+        if "energy_glow" in self.names:
+            self.rising = bpy.data.objects.new("rising", None)
+            where.objects.link(self.rising)
+            flames = bpy.data.textures.get("flames") or bpy.data.textures.new("flames", "CLOUDS")
+            flames.noise_scale = .16
+            self.shells = [shell for name, colour, strength, thick, back in (("aura far", (.95, .26, .04, 1), 1.0, .080, 1.42), ("aura near", (1, .74, .26, 1), 1.2, .038, 1.30))
+                           for shell in glowing.aura(glow(name, colour, strength), thick, flames, self.rising, behind(camera, back), where)]
+            self.sparks = mesh_object("sparks", np.zeros((36 * 4, 3)), [(i * 4, i * 4 + 1, i * 4 + 2, i * 4 + 3) for i in range(36)], glow("spark", (1, .82, .42, 1), 1.4), smooth=False, where=where)
+            self.lamp = bpy.data.objects.new("aura light", bpy.data.lights.new("aura light", "POINT"))
+            self.lamp.data.energy, self.lamp.data.use_shadow = 60, False
+            where.objects.link(self.lamp)
+        for thing in where.objects:
+            thing.visible_shadow = thing.name.startswith("dust")
+
+    def fall(self, t):
+        """How far the rain has fallen. In `rain_slow` it slows almost to a stop."""
+        if "rain_slow" not in self.names:
+            return t
+        return t - .86 * t * t / (2 * self.length)
+
+    def show(self, t, camera, glowing=None, blow=0.0):
+        """camera: its world matrix and field of view. glowing: (world middle, height) of the character with the aura."""
+        view, fov, wide = camera
+        right, up, back = (view.to_3x3().col[i].normalized() for i in range(3))
+        eye = view.translation
+        step = int(t * FPS) // 2
+        flick = random.Random(self.seed * 1000 + step)
+        half = math.tan(math.radians(fov) / 2)
+        start, spot = next((hit for hit in reversed(self.hits) if hit[0] <= t + 1e-6), self.hits[0])
+        since = t - start  # seconds since the latest hit, negative before the first one
+        impact = "impact_frame" in self.names and self.struck and -1e-6 <= since < 1.5 / FPS
+
+        def on_glass(points, far=.5):
+            """Points on the camera's picture: x and y from -1 to 1."""
+            return [eye - back * far + right * (x * half * far) + up * (y * half * far / wide) for x, y in points]
+
+        if hasattr(self, "rain"):
+            d, down = self.drops, self.fall(t)
+            z = 7 - (7 - d[:, 2] + d[:, 4] * down) % 7
+            slow = 1 if "rain_slow" not in self.names else max(.18, 1 - .86 * t / self.length)
+            way = np.array((.10, .03, 1.0))
+            low = np.stack([d[:, 0], d[:, 1], z], 1)
+            low[:, 0] += .10 * z
+            near = np.linalg.norm(low - np.array(eye), axis=1)
+            thin = .0022 + near[:, None] * half * .0009
+            thin[near < 1.1] = 0
+            across = np.array(right) * thin
+            high = low + way * (d[:, 3] * slow)[:, None]
+            move_points(self.rain, np.stack([low - across, low + across, high], 1))
+            age = (self.splashes[:, 2] + down * 2.6) % 1
+            turn = np.linspace(0, 2 * np.pi, 10, endpoint=False)
+            unit = np.stack([np.cos(turn), np.sin(turn), np.zeros(10)], 1)
+            cycle = np.floor(self.splashes[:, 2] + down * 2.6)
+            place = np.stack([(self.splashes[:, 0] + cycle * 3.7 + 7) % 14 - 7, (self.splashes[:, 1] + cycle * 2.3 + 6.5) % 11 - 6.5, np.full(len(age), .006)], 1)
+            outer, inner = .02 + .10 * age, np.maximum(0, .02 + .10 * age - .012 * (1 - age))
+            move_points(self.rings, np.concatenate([place[:, None] + unit * outer[:, None, None], place[:, None] + unit * inner[:, None, None]], 1))
+        if hasattr(self, "streaks"):
+            points = []
+            for _ in range(60):
+                y = flick.choice((-1, 1)) * (1 - flick.random() ** 1.8 * .62)
+                x, size, thick = flick.uniform(-1.4, .9), flick.uniform(.35, 1.1), flick.uniform(.002, .008)
+                points += [(x, y - thick), (x, y + thick), (x + size * (1 if step % 2 else -1) * blow, y)]
+            move_points(self.streaks, on_glass(points) if blow else np.zeros((180, 3)))
+        if hasattr(self, "dome"):
+            dark = impact and since > .5 / FPS  # the second frame is the first one with black and white swapped
+            set_impact(impact, invert=dark)
+            for thing, shade in ((self.dome, 0 if dark else 1), (self.rays, 1 if dark else 0)):
+                thing.hide_render = not impact
+                node = next(n for n in thing.data.materials[0].node_tree.nodes if n.type == "EMISSION")
+                node.inputs[0].default_value = (shade, shade, shade, 1)
+            if impact:
+                far = 26
+                move_points(self.dome, on_glass([(-2, -2), (2, -2), (2, 2), (-2, 2)], far))
+                centre = view.inverted() @ spot
+                cx, cy = centre.x / -centre.z / half, centre.y / -centre.z / half * wide
+                points = []
+                for i in range(40):
+                    a, w = 2 * math.pi * (i + flick.random() * .8) / 40, flick.uniform(.008, .035)
+                    inner = flick.uniform(.55, 1.1)
+                    points += [(cx + math.cos(a) * inner, cy + math.sin(a) * inner * wide), (cx + math.cos(a - w) * 4, cy + math.sin(a - w) * 4 * wide), (cx + math.cos(a + w) * 4, cy + math.sin(a + w) * 4 * wide)]
+                move_points(self.rays, on_glass(points, 24))
+        if hasattr(self, "ring"):
+            age = since * FPS / 11
+            alive = 0 <= age < 1
+            grow = 1 - (1 - max(0, min(1, age))) ** 3
+            turn = np.linspace(0, 2 * np.pi, 48, endpoint=False)
+            centre = np.array(spot)
+            unit = np.stack([np.cos(turn) * .66, np.cos(turn) * -.25, np.sin(turn)], 1)
+            outer = .15 + 1.75 * grow
+            move_points(self.ring, np.concatenate([centre + unit * outer, centre + unit * max(0, outer - .08 * (1 - max(0, min(1, age))))]) if alive else np.zeros((96, 3)))
+        if hasattr(self, "dust"):
+            points = []
+            for a, far, size, late in self.puffs:
+                life = (since - late) / .75
+                s = size * min(1, life * 7) * (1 - life ** 3) if 0 < life < 1 else 0
+                go = far * (1 - (1 - min(1, max(0, life))) ** 2)
+                points.append(self.unit * (s * 1.25, s, s * .72) + (spot.x + math.cos(a) * go, spot.y + math.sin(a) * go * .7, s * .40 + .10 * max(0, life)))
+            move_points(self.dust, np.concatenate(points))
+        if hasattr(self, "sparks"):
+            shown = glowing is not None
+            middle, tall = glowing or (Vector((0, 0, -50)), 1)
+            self.rising.location, self.rising.scale = (0, 0, t * 1.9), (1, 1, 2.2)
+            points, r = [], random.Random(self.seed)
+            for i in range(36):
+                x, y, speed, size = r.uniform(-.75, .75), r.random(), r.uniform(.6, 1.6), r.uniform(.003, .008)
+                at = middle + right * (x * tall * .7) + up * ((((y + t * speed) % 1) - .5) * tall * 1.5) - back * .1
+                points += [at - right * size, at - up * size * 2.4, at + right * size, at + up * size * 2.4]
+            move_points(self.sparks, points)
+            self.lamp.location = middle + back * .5 - Vector((0, 0, tall * .45))
+            for thing in (*self.shells, self.sparks, self.lamp):
+                thing.hide_render = not shown or bool(impact)
+        for name in ("rain", "rings", "streaks", "ring", "dust"):
+            if hasattr(self, name):
+                getattr(self, name).hide_render = bool(impact)
+        if hasattr(self, "dust") and not -1e-6 <= since < 1.0:
+            self.dust.hide_render = True
+        return impact
+
+
+def look_from(at, target, roll=0.0):
+    turn = (target - at).to_track_quat("-Z", "Y").to_matrix().to_4x4()
+    return Matrix.Translation(at) @ turn @ Matrix.Rotation(roll, 4, "Z")

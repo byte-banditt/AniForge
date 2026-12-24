@@ -193,14 +193,33 @@ for shot in job["shots"]:
     assert window.failures == [] and page.film.is_file() and page.bar.value() == page.bar.maximum() == 204
 
 
-@pytest.mark.skipif(launcher.RENDER_SCRIPT.is_file(), reason="the renderer has arrived")
 def test_without_the_renderer_the_reason_is_shown(qt, window, monkeypatch, tmp_path):
+    monkeypatch.setattr(launcher.Blender.__init__, "__defaults__", (tmp_path / "gone.py",))
     (tmp_path / "blender").write_text("")
     config.save_settings(blender=str(tmp_path / "blender"))
     window.show_page("Export")
     window.pages["Export"].render_film("preview")
     wait(qt, window)
-    assert "Windows side" in window.failures[0]
+    assert "missing from this copy" in window.failures[0]
+
+
+@pytest.mark.blender
+@pytest.mark.skipif(not os.path.isfile(config.settings()["blender"]), reason="Blender is not installed")
+def test_the_real_renderer_from_the_real_window(qt, window, monkeypatch):
+    opened = []
+    monkeypatch.setattr("aniforge.app.export.QDesktopServices.openUrl", lambda url: opened.append(url.toLocalFile()))
+    page = shots(window, "shot_08")
+    page.stills(["shot_08"])
+    wait(qt, window, 40)
+    window.show_page("Characters")
+    card = window.pages["Characters"].cards["tara"]
+    card.draw()
+    wait(qt, window, 40)
+    assert window.failures == []
+    assert len(list(window.store.job_folder.glob("out/still/shot_08-*.png"))) == 1 and card.picture_path().is_file()
+    window.pages["Export"].save_job()
+    index = json.loads((window.store.job_folder / "captions/index.json").read_text(encoding="utf-8"))
+    assert opened and index["resolution"] == [1920, 1080] and index["shot_05"]["text"] == "तो देखिए, मैंने क्या सीखा!"
 
 
 def test_character_parts_and_import(qt, window, monkeypatch, tmp_path):

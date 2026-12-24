@@ -1,0 +1,242 @@
+"""One shot: who stands where, when a hit lands, and what every single frame looks like."""
+
+import json
+import math
+import random
+
+import bpy
+import numpy as np
+from mathutils import Matrix, Vector
+
+from look import no_notes, set_impact
+from moves import ATTACKS, MOVES, Part, freeze, sample, speak
+from people import Person
+from stage import FPS, Effects, camera_plan, courtyard, look_from, shake
+
+GAP = 1.7  # metres between the two characters
+LIMBS = {"lh": "leftHand", "rh": "rightHand", "rf": "rightFoot"}
+# How far in front of the bone the surface is: of what gets hit, and of the fist or foot that hits it.
+DEPTH = {"head": .09, "chest": .12, "knee": .05, "guard": .02}
+TIP = {"lh": .07, "rh": .07, "rf": .06}
+LINE_WIDTH = .0019  # of the picture's width
+
+
+def smooth(track, seconds):
+    """Averages a path over time, so the camera never copies a jerk of the body."""
+    n, wide = len(track), seconds * FPS
+    away = np.arange(n)[:, None] - np.arange(n)[None]
+    weight = np.exp(-(away / wide) ** 2)
+    return weight @ track / weight.sum(1, keepdims=True)
+
+
+class Actor:
+    """One character during one shot."""
+
+    def __init__(self, person, side, base, length):
+        self.person, self.size = person, person.scale
+        self.place, self.ahead, self.facing = Vector((side * GAP / 2, 0, 0)), Vector((-side, 0, 0)), -90 * side
+        self.part = Part(base, person.leg * person.scale, length)
+        self.aims = []  # (from, to, limb, height) in body time
+
+    def stand(self, body, pose=None):
+        aim = next(((limb, height) for start, end, limb, height in self.aims if start <= body <= end), None)
+        self.person.stand(pose or self.part.at(body), self.place, self.facing, aim)
+
+    def target(self, name):
+        if name == "head":
+            return self.person.head_point()
+        if name == "guard":
+            hands = [self.person.point(hand) for hand in ("leftHand", "rightHand")]
+            return max(hands, key=lambda hand: hand.dot(self.ahead))
+        return self.person.point({"chest": "chest", "knee": "leftLowerLeg"}[name])
+
+    def follow(self, times):
+        heads, roots = [], []
+        for body in times:
+            self.stand(body)
+            heads.append(self.person.head_point())
+            roots.append(self.person.world.translation.copy())
+        self.tracks = {"still": smooth(np.array(heads), 1.6), "head": smooth(np.array(heads), .35), "root": smooth(np.array(roots), .22)}
+
+    def _track(self, name, t):
+        return Vector(self.tracks[name][min(len(self.tracks[name]) - 1, max(0, round(t * FPS)))])
+
+    def still(self, t):
+        return self._track("still", t)
+
+    def head(self, t):
+        return self._track("head", t)
+
+    def root(self, t):
+        return self._track("root", t)
+
+
+class Studio:
+    """The scene that all shots share. It is built once."""
+
+    def __init__(self, job, folder):
+        self.folder = folder
+        for thing in list(bpy.data.objects):
+            bpy.data.objects.remove(thing)
+        self.scene = scene = bpy.context.scene
+        no_notes(scene)
+        scene.render.engine = "BLENDER_EEVEE"
+        scene.eevee.taa_render_samples = 32 if job["mode"] == "final" else 8
+        scene.view_settings.view_transform = "Standard"
+        scene.world.node_tree.nodes["Background"].inputs[0].default_value = (0, 0, 0, 1)
+        scene.render.resolution_x, scene.render.resolution_y = job["resolution"]
+        scene.render.resolution_percentage, scene.render.fps = 100, job["fps"]
+        scene.render.image_settings.file_format, scene.render.image_settings.color_mode = "PNG", "RGB"
+        self.sun = bpy.data.objects.new("sun", bpy.data.lights.new("sun", "SUN"))
+        scene.collection.objects.link(self.sun)
+        self.sun.data.energy, self.sun.data.angle, self.sun.data.shadow_maximum_resolution = math.pi, 0, .0004
+        self.camera = bpy.data.objects.new("camera", bpy.data.cameras.new("camera"))
+        self.camera.data.clip_start = .05
+        scene.collection.objects.link(self.camera)
+        scene.camera = self.camera
+        self.scenery = bpy.data.collections.new("courtyard")
+        scene.collection.children.link(self.scenery)
+        courtyard(self.scenery)
+        self.people = {character["id"]: person(character, scene.collection, folder) for character in job["characters"]}
+
+    def portrait(self, name):
+        """One character on its own, from head to foot, turned a little."""
+        person, view = self.people[name], Vector((0, -3.75, 1.15))
+        person.stand(sample("idle", 0), (0, 0, 0), 22)
+        person.show({"face": "calm", "strength": 1, "mouth": {}, "blink": 0, "look": 0, "gap": 0}, 0)
+        person.lines(.0035)
+        self.sun.rotation_euler = (math.radians(50), 0, math.radians(18))
+        self.camera.matrix_world, self.camera.data.angle = look_from(view, Vector((0, 0, .93 * person.scale))), math.radians(34)
+
+    def picture(self, path):
+        self.scene.render.filepath = str(path)
+        bpy.ops.render.render(write_still=True)
+
+
+def person(character, collection, folder):
+    if character["source"]["type"] == "maker":
+        return Person(character, collection)
+    from imported import Imported
+    return Imported(character, collection, folder)
+
+
+class Shot:
+    def __init__(self, studio, shot, catalogue):
+        self.studio, self.shot, self.length = studio, shot, shot["frames"] / FPS
+        self.where = bpy.data.collections.new(shot["id"])
+        studio.scene.collection.children.link(self.where)
+        fight = any(action["move"] in ATTACKS for action in shot["actions"])
+        self.actors = {}
+        for number, (name, who) in enumerate(studio.people.items()):
+            who.restart()
+            self.actors[name] = Actor(who, 1 if number % 2 else -1, "guard" if fight else "idle", self.length)
+        for action in shot["actions"]:
+            self.actors[action["who"]].part.add(action["move"], action["start"])
+        for actor in self.actors.values():
+            actor.part.settle()
+        self._land(catalogue)
+        for actor in self.actors.values():
+            actor.follow([freeze(n / FPS, self.stops) for n in range(shot["frames"])])
+        self.speaker = self.actors[shot["focus"][0]] if shot["line"] else None
+        self.acting = catalogue["directions"].get(shot["direction"])
+        self.mouth = json.loads((studio.folder / shot["mouth"]).read_text(encoding="utf-8"))["shapes"] if shot["mouth"] else {}
+        self.fight = fight
+        moment = self.hits[0][0] if self.hits else shot["line_start"]
+        self.jolts = [hit[0] for hit in self.hits] or [moment]
+        self.look = camera_plan(shot["camera"], self.actors, shot["focus"], self.length, moment)
+        lead = self.actors[shot["focus"][0]]
+        powered = next((a for a in shot["actions"] if a["move"] == "power_up"), None)
+        # The light comes over the camera's shoulder, and in a talking shot from the side the speaker looks at.
+        studio.sun.rotation_euler = (math.radians(50), 0, math.radians(34 * lead.ahead.x if shot["line"] else -10))
+        self.glow = (self.actors[powered["who"]], powered["start"] + .35) if powered else (lead, shot["line_start"] if shot["line"] else 0)
+        self.effects = Effects(shot, self.where, self.hits, lead.root(0) + Vector((0, 0, .9)), self.glow[0].person, studio.camera)
+        chance = random.Random(shot["seed"])
+        self.blinks = {name: [t for t in np.cumsum([chance.uniform(1.2, 3.8) for _ in range(12)])] for name in self.actors}
+
+    def _land(self, catalogue):
+        """Moves each attacker forward so far that the blow really touches, and lets the other one react at that moment."""
+        self.stops, self.hits = [], []
+        blows = sorted((a["start"] + MOVES[a["move"]]["contact"], n, a) for n, a in enumerate(self.shot["actions"]) if a["move"] in ATTACKS and a.get("target"))
+        for moment, _, action in blows:
+            move, attacker, defender = MOVES[action["move"]], self.actors[action["who"]], self.actors[action["target"]]
+            if moment >= self.length or attacker is defender:
+                continue
+            answer = defender.part.doing(moment)
+            answer = answer["move"] if answer else None
+            aimed = "guard" if answer == "block" and move["target"] != "knee" else move["target"]
+            defender.stand(moment, {**defender.part.at(moment), "side": 0} if answer != "dodge" else {**sample("guard", 0), "fwd": 0})
+            spot = defender.target(aimed)
+            limb, bone = move["limb"], LIMBS[move["limb"]]
+            attacker.aims.append((action["start"], action["start"] + move["seconds"], limb, spot.z))
+            attacker.stand(moment)
+            act = next(a for a in attacker.part.acts if a["move"] == action["move"] and a["start"] == action["start"])
+            short = spot.z - attacker.person.point(bone).z
+            if short > .005:  # too small to reach that high, so the blow becomes a leap
+                act["rise"] = short / attacker.part.leg
+                attacker.stand(moment)
+            gap = (spot - attacker.person.point(bone)).dot(attacker.ahead) - DEPTH[aimed] * defender.size - TIP[limb] * attacker.size
+            act["lunge"] = max(-.4, gap)
+            if answer in ("dodge", "jump"):
+                continue
+            frame = 2 * math.ceil(round((moment + sum(seconds for _, seconds in self.stops)) * FPS / 2, 4))
+            self.stops.append((moment, move["stop"] / FPS))
+            attacker.stand(moment)
+            self.hits.append((frame / FPS, attacker.person.point(bone) + attacker.ahead * TIP[limb] * attacker.size))
+            planned = any(a["who"] == action["target"] and abs(a["start"] - moment) < .4 and MOVES[a["move"]].get("face") for a in self.shot["actions"])
+            if answer != "block" and not planned:
+                defender.part.add(catalogue["moves"][action["move"]]["reaction"], moment)
+
+    def _face(self, name, actor, t, body):
+        doing = actor.part.doing(body)
+        voice = int(round((t - self.shot["line_start"]) * FPS))
+        talking = actor is self.speaker and self.acting
+        mouth = {shape: values[voice] for shape, values in self.mouth.items() if 0 <= voice < len(values)} if talking else {}
+        blink = max([0.0] + [1.0 if 0 <= t - at < .09 else .5 if 0 <= t - at < .17 else 0.0 for at in self.blinks[name]])
+        face, strength = ("fight" if self.fight or doing and doing["move"] in ("guard", "power_up", *ATTACKS) else "calm"), .8
+        if talking:
+            face, strength = self.acting["face"], self.shot["strength"]
+        elif doing and MOVES[doing["move"]].get("face"):
+            face, strength, blink = "hurt", 1.0, 0
+        gap = .5 if doing and doing["move"] in ATTACKS and not talking else .35 if face == "hurt" else 0
+        return {"face": face, "strength": strength, "mouth": mouth, "blink": blink, "look": 0, "gap": gap}
+
+    def frame(self, number):
+        """Sets up one frame, counted from 0. Bodies move on every second frame, the camera on every one."""
+        t, held = number / FPS, number // 2 * 2 / FPS
+        body = freeze(held, self.stops)
+        fast = self.effects.names & {"speed_lines"} and not self.shot["actions"]
+        for name, actor in self.actors.items():
+            pose, face, doing = actor.part.at(body), self._face(name, actor, held, body), actor.part.doing(body)
+            move = doing["move"] if doing else actor.part.base
+            if actor is self.speaker and self.acting and move not in ATTACKS and "gait" not in MOVES[move]:
+                pose = speak(pose, self.acting["body"], self.shot["strength"], min(1, sum(face["mouth"].values())))
+            if MOVES[move].get("tremble") and body - doing["start"] > .35:
+                pose["side"] += MOVES[move]["tremble"] * (1 if number // 2 % 2 else -1)
+            fast = fast or move == "run" or move in ATTACKS and body - doing["start"] < MOVES[move]["contact"] + .2
+            actor.stand(body, pose)
+            strong = self.glow[0] is actor and "energy_glow" in self.effects.names and t >= self.glow[1]
+            actor.person.show(face, held, 1.1 if strong else .35)
+        at, target, fov = self.look(t)
+        power = .013 if "shake_strong" in self.effects.names else .005 if "shake_light" in self.effects.names else 0
+        x, y = shake(t, self.jolts, power, self.shot["seed"]) if power else (0, 0)
+        view = look_from(at, target) @ Matrix.Rotation(x, 4, "Y") @ Matrix.Rotation(y, 4, "X")
+        camera, scene = self.studio.camera, self.studio.scene
+        camera.matrix_world, camera.data.angle = view, math.radians(fov)
+        wide = scene.render.resolution_x / scene.render.resolution_y
+        for actor in self.actors.values():
+            away = (actor.person.point("chest") - at).length
+            actor.person.lines(min(.012, max(.0006, LINE_WIDTH * 2 * math.tan(math.radians(fov) / 2) * away)))
+        who, since = self.glow
+        self.studio.scenery.hide_render = self.effects.show(t, (view, fov, wide), (who.person.point("spine"), 1.75 * who.size) if t >= since else None, 1.0 if fast else 0.0)
+
+    def remove(self):
+        set_impact(False)
+        self.studio.scenery.hide_render = False
+        for thing in list(self.where.objects):
+            data = thing.data
+            bpy.data.objects.remove(thing)
+            if data and not data.users:  # the aura shares its shapes with the character
+                (bpy.data.meshes if isinstance(data, bpy.types.Mesh) else bpy.data.lights).remove(data)
+        bpy.data.collections.remove(self.where)
+        for group in [g for g in bpy.data.node_groups if g.name.startswith("behind")]:
+            bpy.data.node_groups.remove(group)

@@ -1,0 +1,756 @@
+"""Characters: a body that follows poses, a face that follows the voice, hair and cloth that follow both.
+
+The character maker's body is built here from simple shapes. It stands in for the CC0 models,
+which are not downloaded yet, and uses the same choices, sliders and colours.
+"""
+
+import math
+import random
+
+import bpy
+import numpy as np
+from mathutils import Matrix, Quaternion, Vector
+
+from look import CLOTH_SHADE, INK, SKIN_SHADE, add_outline, flat, linear, mesh_object, move_points, tint, toon
+
+LEFT, FORWARD, UP = Vector((1, 0, 0)), Vector((0, -1, 0)), Vector((0, 0, 1))
+CHILDREN = {"leftUpperArm": "leftLowerArm", "leftLowerArm": "leftHand", "rightUpperArm": "rightLowerArm", "rightLowerArm": "rightHand",
+            "leftUpperLeg": "leftLowerLeg", "leftLowerLeg": "leftFoot", "rightUpperLeg": "rightLowerLeg", "rightLowerLeg": "rightFoot"}
+
+
+def toward(side, forward, up):
+    return LEFT * side + FORWARD * forward + UP * up
+
+
+def turned(axis, degrees):
+    return Quaternion(axis, math.radians(degrees))
+
+
+def reach(start, target, first, second, pole):
+    """The bend of an arm or a leg: where the middle joint and the end go."""
+    way = target - start
+    far = min(max(way.length, abs(first - second) + 1e-4, .05), (first + second) * .999)
+    way = way.normalized() if way.length > 1e-6 else -UP
+    along = (first * first - second * second + far * far) / (2 * far)
+    out = pole - way * pole.dot(way)
+    out = out.normalized() if out.length > 1e-6 else FORWARD
+    return start + way * along + out * math.sqrt(max(0, first * first - along * along)), start + way * far
+
+
+class Body:
+    """Moves any skeleton with the standard VRM bone names. `rest` holds where each bone starts."""
+
+    def __init__(self, armature, roles, rest):
+        self.armature, self.roles, self.rest = armature, roles, {name: Vector(at) for name, at in rest.items()}
+        self.leg = (self.rest["leftUpperLeg"].z + self.rest["rightUpperLeg"].z) / 2
+        self.arm = sum((self.rest[a] - self.rest[b]).length for a, b in (("leftUpperArm", "leftLowerArm"), ("leftLowerArm", "leftHand")))
+        self.ankle = self.rest["leftFoot"].z
+        self.order = sorted(armature.data.bones, key=lambda bone: len(bone.parent_recursive))
+        self.names = {bone: role for role, bone in roles.items()}
+        self.scale, self.outlined = 1.0, []
+        self.restart()
+
+    def solve(self, pose, aim=None):
+        """Bone turns and places in the character's own space. `aim` is the height for the striking limb: (limb, height)."""
+        rest, leg, turns, places = self.rest, self.leg, {}, {}
+        root = turned(UP, pose["turn"]) @ turned(LEFT, pose["pitch"])
+        middle = UP * leg
+        origin = middle + toward(pose["side"], 0, pose["up"] * leg)
+
+        def child(name, parent):
+            places[name] = places[parent] + turns[parent] @ (rest[name] - rest[parent])
+
+        turns["hips"] = root @ turned(UP, pose["hip_yaw"]) @ turned(LEFT, pose["lean"] * .15)
+        places["hips"] = origin + root @ (rest["hips"] - middle + toward(*pose["hips"]) * leg)
+        turns["spine"] = root @ turned(LEFT, pose["lean"] * .55) @ turned(FORWARD, -pose["bend"] * .5) @ turned(UP, pose["hip_yaw"] + pose["twist"] * .5)
+        child("spine", "hips")
+        turns["chest"] = root @ turned(LEFT, pose["lean"]) @ turned(FORWARD, -pose["bend"]) @ turned(UP, pose["hip_yaw"] + pose["twist"])
+        child("chest", "spine")
+        turns["head"] = root @ turned(LEFT, pose["nod"]) @ turned(FORWARD, pose["tilt"]) @ turned(UP, pose["look"] + pose["hip_yaw"] * .15)
+        turns["neck"] = turns["chest"].slerp(turns["head"], .5)
+        child("neck", "chest")
+        child("head", "neck")
+        for side, sign, hand, foot, toes in (("left", 1, "lh", "lf", "lt"), ("right", -1, "rh", "rf", "rt")):
+            for limb, upper, end, parent, scale in ((hand, f"{side}UpperArm", f"{side}Hand", "chest", self.arm), (foot, f"{side}UpperLeg", f"{side}Foot", "hips", leg)):
+                child(upper, parent)
+                lower = CHILDREN[upper]
+                start, spot = places[upper], pose[limb]
+                offset = toward(spot[0] * sign, spot[1], spot[2]) * scale
+                if parent == "chest":
+                    target, pole = start + root @ offset, root @ toward(sign * .55, -.55, -1)
+                else:
+                    target, pole = origin + root @ (offset + UP * (self.ankle - leg)), root @ toward(sign * .18, 1, .15)
+                first, second = (rest[lower] - rest[upper]).length, (rest[end] - rest[lower]).length
+                if aim and aim[0] == limb and pose["aim"]:
+                    target.z += (aim[1] - target.z) * pose["aim"]
+                    # A higher target costs distance, never height. The step forward makes up for the distance.
+                    way, limit = target - start, (first + second) * .995
+                    flat, room = math.hypot(way.x, way.y), math.sqrt(max(.01, limit ** 2 - way.z ** 2))
+                    if flat > room:
+                        target = start + Vector((way.x * room / flat, way.y * room / flat, way.z))
+                joint, tip = reach(start, target, first, second, pole)
+                carried = turns[parent]
+                for bone, begin, stop, nxt in ((upper, start, joint, lower), (lower, joint, tip, end)):
+                    was = carried @ (rest[nxt] - rest[bone]).normalized()
+                    carried = was.rotation_difference((stop - begin).normalized()) @ carried
+                    turns[bone], places[bone] = carried, begin
+                places[end] = tip
+                turns[end] = carried if parent == "chest" else root @ turned(UP, sign * 10 + pose["hip_yaw"] * .6) @ turned(LEFT, pose[toes])
+        return turns, places
+
+    def stand(self, pose, place, facing, aim=None):
+        """Works out where every bone is in the world, without moving anything yet.
+
+        place: world position of the character's spot. facing: turn around the vertical, in degrees. aim: (limb, world height).
+        """
+        self.turns, self.places = self.solve(pose, (aim[0], aim[1] / self.scale) if aim else None)
+        ahead = Vector((math.sin(math.radians(facing)), -math.cos(math.radians(facing)), 0))
+        self.facing, self.world = facing, Matrix.LocRotScale(Vector(place) + ahead * pose["fwd"], turned(UP, facing), Vector((self.scale,) * 3))
+
+    def point(self, role, offset=(0, 0, 0)):
+        """Where a bone is in the world. The offset turns with the bone."""
+        return self.world @ (self.places[role] + self.turns[role] @ Vector(offset))
+
+    def apply(self):
+        self.armature.matrix_world = self.world
+        turns, places, posed = self.turns, self.places, {}
+        for bone in self.order:
+            rest, parent = bone.matrix_local, bone.parent
+            carried = posed[parent.name] @ parent.matrix_local.inverted() @ rest if parent else rest
+            role = self.names.get(bone.name)
+            if role in turns:
+                now = Matrix.Translation(places[role]) @ turns[role].to_matrix().to_4x4() @ rest.to_3x3().to_4x4()
+            else:
+                now = carried
+            posed[bone.name] = now
+            self.armature.pose.bones[bone.name].matrix_basis = carried.inverted() @ now
+
+    def restart(self):
+        """Every shot starts with hair and cloth at rest, so a shot never depends on the one before it."""
+        self.last, self.speed = None, Vector((0, 0, 0))
+
+    def show(self, face, t, wind=.35):
+        """Moves the body to where `stand` put it, then the face, then what hangs on the body."""
+        self.apply()
+        now = self.point("chest")
+        moved = (now - self.last[0]) / max(1e-3, t - self.last[1]) if self.last and t > self.last[1] else Vector((0, 0, 0))
+        self.last, self.speed = (now, t), self.speed.lerp(moved, .6) if moved.length < 12 else self.speed
+        self.express(face)
+        self.flow(t, self.facing, wind)
+
+    def head_point(self):
+        return self.point("head", self.head_centre - np.array(self.rest["head"]))
+
+    def express(self, face):
+        """Each kind of character has its own way to show a face."""
+
+    def flow(self, t, facing, wind):
+        """And its own hair and cloth."""
+
+    def aura(self, material, thick, texture, rising, back, where):
+        """A burning shell around the whole character. `back` puts it behind the character."""
+        shells = []
+        for thing in self.outlined:
+            shell = bpy.data.objects.new(f"{thing.name} aura", thing.data)
+            where.objects.link(shell)
+            shell.visible_shadow = False
+            for slot in shell.material_slots:
+                slot.link, slot.material = "OBJECT", material
+            if thing.parent:
+                shell.parent = thing.parent
+                shell.modifiers.new("bones", "ARMATURE").object = self.armature
+            for strength, pattern in ((thick * .45, None), (thick * 2.4, texture)):
+                grow = shell.modifiers.new("grow", "DISPLACE")
+                grow.strength, grow.mid_level, grow.texture = strength / (self.scale if thing.parent else 1), 0 if pattern is None else .35, pattern
+                if pattern:
+                    grow.texture_coords, grow.texture_coords_object = "OBJECT", rising
+            shell.modifiers.new("behind", "NODES").node_group = back
+            shells.append(shell)
+        return shells
+
+    def lines(self, width):
+        """Outlines keep the same width on screen, near or far."""
+        for thing in self.outlined:
+            thing.modifiers["outline"].thickness = width / (self.scale if thing.parent else 1)
+
+
+# --- shapes ---
+
+def tube(path, sizes, n=18, close=True):
+    """A soft tube along points. sizes: (sideways, front to back) at each point."""
+    path = np.asarray(path, float)
+    points, faces = [], []
+    ways = np.gradient(path, axis=0)
+    for at, way, size in zip(path, ways, sizes):
+        way = way / np.linalg.norm(way)
+        helper = np.array((0, 0, 1.0)) if abs(way[1]) > .9 else np.array((0, 1.0, 0))
+        u = np.cross(helper, way)
+        u /= np.linalg.norm(u)
+        v = np.cross(way, u)
+        a, b = size if isinstance(size, (tuple, list)) else (size, size)
+        angle = np.linspace(0, 2 * np.pi, n, endpoint=False)
+        points.append(at + np.outer(np.cos(angle) * a, u) + np.outer(np.sin(angle) * b, v))
+    rows = len(points)
+    points = np.concatenate(points)
+    for r in range(rows - 1):
+        for i in range(n):
+            j = (i + 1) % n
+            faces.append((r * n + i, r * n + j, (r + 1) * n + j, (r + 1) * n + i))
+    if close:
+        faces += [tuple(reversed(range(n))), tuple(range((rows - 1) * n, rows * n))]
+    return points, faces
+
+
+def ball(centre, size, n=16, rings=10):
+    angle = np.linspace(-np.pi / 2 * .96, np.pi / 2 * .96, rings)
+    path = np.array(centre) + np.outer(np.sin(angle) * size[2], (0, 0, 1))
+    return tube(path, [(max(.001, np.cos(a) * size[0]), max(.001, np.cos(a) * size[1])) for a in angle], n)
+
+
+def join(shapes):
+    points, faces, count = [], [], 0
+    for p, f in shapes:
+        points.append(p)
+        faces += [tuple(i + count for i in face) for face in f]
+        count += len(p)
+    return np.concatenate(points), faces
+
+
+def mirrored(shape):
+    points, faces = shape
+    return points * (-1, 1, 1), [tuple(reversed(f)) for f in faces]
+
+
+def points_of(mesh):
+    points = np.empty(len(mesh.vertices) * 3, np.float32)
+    mesh.vertices.foreach_get("co", points)
+    return points.reshape(-1, 3).astype(float)
+
+
+def melt(shape, size):
+    """Joins overlapping shapes into one smooth skin."""
+    raw = mesh_object("melt", *shape, [])
+    for kind, settings in (("REMESH", {"mode": "VOXEL", "voxel_size": size}), ("SMOOTH", {"factor": .5, "iterations": 5})):
+        change = raw.modifiers.new(kind, kind)
+        for name, value in settings.items():
+            setattr(change, name, value)
+    done = bpy.data.meshes.new_from_object(raw.evaluated_get(bpy.context.evaluated_depsgraph_get()))
+    result = points_of(done), [tuple(p.vertices) for p in done.polygons]
+    old = raw.data
+    bpy.data.objects.remove(raw)
+    bpy.data.meshes.remove(old)
+    bpy.data.meshes.remove(done)
+    return result
+
+
+def along(points, a, b):
+    """Distance to a line from a to b, and how far along it."""
+    a, b = np.array(a), np.array(b)
+    way = b - a
+    f = np.clip((points - a) @ way / (way @ way), 0, 1)
+    return np.linalg.norm(points - a - f[:, None] * way, axis=1), f
+
+
+# --- the character maker ---
+
+SHAPES = {
+    "female": {"hips": .90, "spine": .99, "chest": 1.12, "neck": 1.330, "head": 1.366, "shoulder": (.128, .012, 1.298), "arm": (.240, .222), "thigh": .080, "skull": 1.13,
+               "torso": [(.79, .085, .070, 0), (.85, .140, .100, .004), (.91, .148, .104, .006), (.98, .120, .088, 0), (1.04, .108, .080, 0), (1.12, .124, .094, -.004),
+                         (1.19, .134, .110, -.012), (1.26, .134, .094, -.004), (1.315, .100, .068, .004), (1.35, .050, .048, .008), (1.44, .044, .046, .004)],
+               "upper_leg": (.084, .074, .054), "lower_leg": (.054, .058, .036), "upper_arm": (.046, .042, .037), "lower_arm": (.037, .037, .027), "hand": .92},
+    "male": {"hips": .92, "spine": 1.01, "chest": 1.15, "neck": 1.385, "head": 1.420, "shoulder": (.178, .012, 1.350), "arm": (.268, .248), "thigh": .088, "skull": 1.08,
+             "torso": [(.81, .095, .080, 0), (.88, .142, .106, .004), (.95, .144, .106, .004), (1.04, .138, .100, 0), (1.12, .150, .108, -.004), (1.21, .176, .122, -.008),
+                       (1.30, .184, .114, -.002), (1.365, .140, .082, .004), (1.41, .068, .062, .008), (1.50, .058, .060, .004)],
+             "upper_leg": (.092, .082, .060), "lower_leg": (.060, .066, .040), "upper_arm": (.060, .056, .046), "lower_arm": (.047, .048, .034), "hand": 1.12},
+}
+# sleeve: how far the cloth goes down the arm (0 to 1), wide: extra width at its end, skirt: length in metres and flare, legs: extra width of the trousers
+OUTFITS = {"outfit_1": {"sleeve": .86, "wide": .010, "skirt": (.24, .085), "legs": .006, "boots": .36}, "outfit_2": {"sleeve": .84, "wide": .034, "skirt": (.62, .150), "legs": .010, "boots": .30},
+           "outfit_3": {"sleeve": .10, "wide": .004, "skirt": None, "legs": .010, "boots": .26}, "outfit_4": {"sleeve": .66, "wide": .026, "skirt": (.17, .060), "legs": .012, "boots": .16}}
+
+# brow turn, brow height, eye opening, iris size, mouth corners, mouth size, look down, eyes happily closed
+FACES = {"calm": (0, 0, 1, 1, .1, 1, 0, 0), "narrow_eyes_small_mouth": (.25, -.001, .58, 1, -.1, .62, .1, 0), "hard_brows_tight_mouth": (1, -.005, .78, .92, -.7, .95, 0, 0),
+         "wide_mouth_hard_brows": (1.1, -.004, 1.08, .80, -.2, 1.55, 0, 0), "low_brows_eyes_down": (-.95, .002, .62, 1, -.8, .8, .45, 0), "wide_eyes": (-.6, .007, 1.28, .68, -.5, .9, 0, 0),
+         "raised_brows": (-.25, .008, 1.08, .95, -.25, .8, 0, 0), "smile_soft_eyes": (-.2, .003, .80, 1.02, 1, 1.1, 0, .55), "hurt": (.7, -.004, .16, 1, -.9, 1.2, .1, 0), "fight": (.85, -.004, .84, .92, -.35, .8, 0, 0)}
+# width and height of the open mouth for each sound
+MOUTHS = {"aa": (.92, 1.0), "ih": (1.15, .42), "ou": (.50, .55), "ee": (1.10, .62), "oh": (.62, .90)}
+
+
+def hair_strand(root, way, fall, length, width, bend=0.0, rows=8):
+    """A lock of hair: starts in one direction, then falls."""
+    at, way, path, sizes = np.array(root, float), np.array(way, float), [], []
+    way /= np.linalg.norm(way)
+    for r in range(rows):
+        f = r / (rows - 1)
+        path.append(at.copy())
+        size = width * (1 - f ** 2.2) * (.72 + .5 * f) + .0008
+        sizes.append((size, size * .42))
+        way = way + np.array((bend * .12, 0, -fall))
+        way /= np.linalg.norm(way)
+        at = at + way * length / (rows - 1)
+    return tube(path, sizes, 7), np.repeat(np.linspace(0, 1, rows), 7)
+
+
+class Person(Body):
+    def __init__(self, character, collection):
+        self.parts = parts = character["source"]["parts"]
+        self.id, self.where = character["id"], collection
+        self.random = random.Random(character["id"])
+        shape, self.outfit = SHAPES[parts["body"]], OUTFITS[parts["outfit"]]
+        self.male, self.shape = parts["body"] == "male", shape
+        self.build = parts.get("build", 1.0)
+        rest = self._joints(shape)
+        armature = self._skeleton(rest)
+        super().__init__(armature, {name: name for name in rest if name not in ("leftToes", "rightToes")}, rest)
+        self.scale = parts.get("height", 1.0)
+        armature.scale = (self.scale,) * 3
+        self._colours()
+        self._body()
+        self._head()
+        self._hair()
+        self._pieces()
+
+    # --- building ---
+
+    def _joints(self, s):
+        rest = {name: (0, .004, s[name]) for name in ("hips", "spine", "chest", "neck", "head")}
+        down = np.array((.66, .02, -.75)) / np.linalg.norm((.66, .02, -.75))
+        for side, sign in (("left", 1), ("right", -1)):
+            flip = np.array((sign, 1, 1))
+            shoulder = np.array(s["shoulder"])
+            elbow = shoulder + down * s["arm"][0]
+            hand = elbow + down * s["arm"][1] + (0, -.012, 0)
+            leg = s["hips"] - .035
+            for name, at in ((f"{side}UpperArm", shoulder), (f"{side}LowerArm", elbow), (f"{side}Hand", hand), (f"{side}UpperLeg", (s["thigh"], 0, leg)),
+                             (f"{side}LowerLeg", (s["thigh"] + .004, -.012, leg * .535)), (f"{side}Foot", (s["thigh"] + .006, .018, .078)), (f"{side}Toes", (s["thigh"] + .012, -.125, .022))):
+                rest[name] = tuple(np.array(at) * flip)
+        return rest
+
+    def _skeleton(self, rest):
+        data = bpy.data.armatures.new(self.id)
+        armature = bpy.data.objects.new(self.id, data)
+        self.where.objects.link(armature)
+        bpy.context.view_layer.objects.active = armature
+        bpy.ops.object.mode_set(mode="EDIT")
+        parents = {"spine": "hips", "chest": "spine", "neck": "chest", "head": "neck"}
+        for side in ("left", "right"):
+            parents |= {f"{side}UpperArm": "chest", f"{side}LowerArm": f"{side}UpperArm", f"{side}Hand": f"{side}LowerArm",
+                        f"{side}UpperLeg": "hips", f"{side}LowerLeg": f"{side}UpperLeg", f"{side}Foot": f"{side}LowerLeg"}
+        for name in ("hips", *parents):
+            bone = data.edit_bones.new(name)
+            bone.head, bone.tail = rest[name], Vector(rest[name]) + Vector((0, 0, .06))
+            if name in parents:
+                bone.parent = data.edit_bones[parents[name]]
+        bpy.ops.object.mode_set(mode="OBJECT")
+        return armature
+
+    def _colours(self):
+        colour = {name: linear(self.parts[name]) for name in ("hair_colour", "eye_colour", "skin_colour", "outfit_colour", "piece_colour")}
+        self.colour = colour
+        cloth = colour["outfit_colour"]
+        trim = tuple(c * .45 + .42 * t for c, t in zip(cloth[:3], (.9, .85, .75))) + (1,)
+        zones = [("cloth", cloth, CLOTH_SHADE, None), ("cloth", trim, CLOTH_SHADE, .013), ("boot", tint(cloth, .34), CLOTH_SHADE, None)]
+        if "gloves" in self.parts["pieces"]:
+            zones.append(("glove", colour["piece_colour"], CLOTH_SHADE, None))
+        self.skin = toon(f"{self.id} skin", colour["skin_colour"], SKIN_SHADE, .25, zones)
+        self.cloth = toon(f"{self.id} cloth", cloth, zones=[("trim", trim, CLOTH_SHADE, None)])
+        self.piece = toon(f"{self.id} pieces", colour["piece_colour"])
+        self.hair = toon(f"{self.id} hair", colour["hair_colour"], (.52, .50, .70, 1), .55, [("shine", tuple(min(1, c * 1.25 + .10) for c in colour["hair_colour"][:3]) + (1,), (.62, .60, .80, 1), None)])
+
+    def weights(self, points):
+        """How much each bone moves each point: the nearest ones, softly mixed."""
+        r = self.rest
+        bones = [("hips", r["hips"] - Vector((0, 0, .05)), r["spine"], .13), ("spine", r["spine"], r["chest"], .11), ("chest", r["chest"], r["neck"], .13), ("neck", r["neck"], r["head"], .05)]
+        for side in ("left", "right"):
+            for name, end, size in (("UpperArm", "LowerArm", .055), ("LowerArm", "Hand", .042), ("UpperLeg", "LowerLeg", .080), ("LowerLeg", "Foot", .056), ("Foot", "Toes", .040)):
+                bones.append((side + name, r[side + name], r[side + end], size))
+            hand = r[side + "Hand"]
+            bones.append((side + "Hand", hand, hand + (hand - r[side + "LowerArm"]).normalized() * .09, .040))
+        near = np.stack([along(points, a, b)[0] / size for _, a, b, size in bones])
+        for number, (name, *_) in enumerate(bones):  # nothing crosses from one side to the other
+            sign = 1 if name.startswith("left") else -1 if name.startswith("right") else 0
+            if sign:
+                near[number] += np.clip(-points[:, 0] * sign, 0, 1) * 60
+        soft = np.exp(-(near - near.min(0)) * 5)
+        soft[soft < .02] = 0
+        return {name: w for (name, *_), w in zip(bones, soft / soft.sum(0))}
+
+    def dress(self, thing, weights, outline=True, open_edge=False):
+        """Ties an object to the skeleton. weights: {bone: one number or one for each point}."""
+        count = len(thing.data.vertices)
+        for name, values in weights.items():
+            group = thing.vertex_groups.new(name=name)
+            if np.isscalar(values):
+                group.add(range(count), values, "REPLACE")
+                continue
+            steps = np.round(np.asarray(values) * 40).astype(int)
+            for step in np.unique(steps[steps > 0]):
+                group.add(np.flatnonzero(steps == step).tolist(), step / 40, "REPLACE")
+        thing.parent = self.armature
+        thing.modifiers.new("bones", "ARMATURE").object = self.armature
+        if outline:
+            add_outline(thing, open_edge)
+            self.outlined.append(thing)
+        return thing
+
+    def _hands(self, wrist, elbow):
+        """Closed fists. In the resting pose the thumb points forward and the palm faces the body."""
+        big = self.shape["hand"]
+        out = (wrist - elbow) / np.linalg.norm(wrist - elbow)
+        palm = np.cross((0, 1, 0), out)
+        palm *= -np.sign(palm[0]) / np.linalg.norm(palm)
+        spot = lambda far, forward, inward: wrist + (out * far + np.array((0, -1, 0)) * forward + palm * inward) * big
+        shapes = [tube([spot(f, 0, .002) for f in (-.012, .008, .030, .052)], [(.020 * big, .024 * big), (.021 * big, .029 * big), (.020 * big, .036 * big), (.017 * big, .036 * big)], 14)]
+        for i in range(4):
+            y = .0265 - .0175 * i
+            size = (.0112 - .0008 * abs(i - 1)) * big
+            shapes.append(tube([spot(*p) for p in ((.040, y, -.008), (.066, y, -.009), (.080, y, .004), (.078, y, .020), (.060, y, .028), (.046, y, .022))], [size] * 6, 10))
+        shapes.append(tube([spot(*p) for p in ((.012, .026, .006), (.034, .040, .016), (.056, .034, .032), (.066, .012, .036))], [.013 * big, .0125 * big, .0115 * big, .0095 * big], 10))
+        points, faces = melt(join(shapes), .0048)
+        for side, shape in (("left", (points, faces)), ("right", mirrored((points, faces)))):
+            glove = np.full(len(points), 1.0)
+            hand = mesh_object(f"{self.id} {side} hand", *shape, self.skin, attributes={"cloth": -glove, "boot": -glove, "glove": glove}, where=self.where)
+            self.dress(hand, {f"{side}Hand": 1.0})
+
+    def _body(self):
+        s, o, r, b = self.shape, self.outfit, self.rest, self.build
+        self.head_centre = np.array(r["head"]) + (0, -.012, .118 * s["skull"])
+        shapes = [tube([(0, y, z) for z, _, _, y in s["torso"]], [(a * b, c * b) for _, a, c, _ in s["torso"]], 24)]
+        shoulder, elbow, hand = (np.array(r[f"left{n}"]) for n in ("UpperArm", "LowerArm", "Hand"))
+        hip, knee, foot, toes = (np.array(r[f"left{n}"]) for n in ("UpperLeg", "LowerLeg", "Foot", "Toes"))
+        u, l, ul, ll = s["upper_arm"], s["lower_arm"], s["upper_leg"], s["lower_leg"]
+        span, cuff, wide = np.linalg.norm(elbow - shoulder), o["sleeve"], o["wide"]
+        inward = shoulder + (-.045, 0, .012)
+        path, sizes = [inward], [u[0] * 1.02 * b]
+        for f in np.linspace(.04, 1, 22):
+            t = f * 2
+            size = np.interp(t, (0, .5, 1, 1.35, 2), (*u, l[1], l[2])) * b
+            if f < cuff:
+                size += .005 + wide * (f / cuff) ** 1.6
+            path.append(shoulder + (elbow - shoulder) * min(t, 1) + (hand - elbow) * max(0, t - 1))
+            sizes.append(size)
+        arm = [tube(path, sizes)]
+        self._hands(hand, elbow)
+        path, sizes = [hip + (-.01, .006, .05)], [ul[0] * 1.05 * b]
+        for f in np.linspace(0, 1, 22):
+            t = f * 2
+            size = np.interp(t, (0, .55, 1, 1.35, 2), (*ul, ll[1], ll[2])) * b
+            z = np.interp(t, (0, 1, 2), (hip[2], knee[2], foot[2]))
+            if z > o["boots"]:
+                size += o["legs"] * np.interp(t, (0, .5, 1.6), (.3, .8, 1.3))
+            else:
+                size += .009 + .006 * (z > o["boots"] - .03)
+            path.append(hip + (knee - hip) * min(t, 1) + (foot - knee) * max(0, t - 1) + (0, .012 * math.sin(max(0, t - 1) * math.pi), 0))
+            sizes.append(size)
+        leg = [tube(path, sizes), tube([foot + (0, .040, -.034), foot + (0, .018, -.028), foot + (.002, -.045, -.034), toes + (0, .015, .010), toes + (0, -.035, .008), toes + (0, -.055, .004)],
+                                       [(.026, .032), (.040, .048), (.042, .042), (.044, .032), (.036, .024), (.018, .014)], 14)]
+        half = arm + leg
+        points, faces = melt(join(shapes + half + [mirrored(x) for x in half]), .0105)
+        far_arm = [along(points, r[f"{side}UpperArm"], r[f"{side}LowerArm"]) + along(points, r[f"{side}LowerArm"], np.array(r[f"{side}Hand"]) + (np.array(r[f"{side}Hand"]) - r[f"{side}LowerArm"]) * .45) for side in ("left", "right")]
+        down_arm = np.full(len(points), -1.0)
+        for upper, f, lower, g in far_arm:
+            on_arm = (np.minimum(upper, lower) < .075) & (abs(points[:, 0]) > abs(shoulder[0]) - .01) & (points[:, 2] > .65)
+            place = np.where(upper < lower, f * .5, .5 + g * .725)
+            down_arm = np.where(on_arm, place, down_arm)
+        neck = s["neck"] - .012
+        around = np.hypot(points[:, 0], points[:, 1]) - (s["torso"][-1][1] + .014) * b
+        notch = np.where((points[:, 1] < 0) & (abs(points[:, 0]) < .062), neck - (.062 - abs(points[:, 0])) * 1.7 - points[:, 2], 1)
+        collar = np.minimum(np.maximum(neck - points[:, 2], around), notch)
+        sleeve = (cuff - down_arm) * span * 2
+        cloth = np.where(down_arm >= 0, np.minimum(sleeve, np.where(points[:, 2] > neck - .15, collar + .2, 1)), collar)
+        boot = o["boots"] - points[:, 2]
+        self.neck_line = neck
+        skin = mesh_object(f"{self.id} body", points, faces, self.skin, attributes={
+            "cloth": cloth, "boot": boot, "glove": np.where(down_arm >= 0, (down_arm - .80) * span * 2, -1)}, where=self.where)
+        self.dress(skin, self.weights(points))
+        if o["skirt"]:
+            self._skirt(*o["skirt"])
+
+    def _skirt(self, length, flare):
+        rows, n, b = 9, 40, self.build
+        top, waist = self.shape["spine"] + .015, [t for t in self.shape["torso"] if t[0] >= self.shape["spine"] - .02][0]
+        angle = np.linspace(math.radians(-90 + 13), math.radians(270 - 13), n)
+        points, trim = [], []
+        for r in range(rows):
+            f = r / (rows - 1)
+            size = np.array((waist[1] * b + .012, waist[2] * b + .014)) + np.array((flare * .9 + .035, flare + .035)) * f ** .75
+            fold = 1 + .035 * f * np.cos(angle * 9)
+            points.append(np.stack([np.cos(angle) * size[0] * fold, np.sin(angle) * size[1] * fold + .004, np.full(n, top - (length + .06) * f)], 1))
+            trim.append(np.maximum(.018 - (1 - f) * (length + .06), np.array([.01 if i in (0, n - 1) else -.012 for i in range(n)])))
+        faces = [(r * n + i, (r + 1) * n + i, (r + 1) * n + i + 1, r * n + i + 1) for r in range(rows - 1) for i in range(n - 1)]
+        points = np.concatenate(points)
+        skirt = mesh_object(f"{self.id} skirt", points, faces, self.cloth, attributes={"trim": np.concatenate(trim)}, where=self.where)
+        f = np.clip((top - points[:, 2] - .05) / .40, 0, 1) ** .8 * .82
+        left = np.clip(.5 + points[:, 0] / .16, 0, 1)
+        self.dress(skirt, {"hips": 1 - f, "leftUpperLeg": f * left, "rightUpperLeg": f * (1 - left)}, open_edge=True)
+
+    def _head(self):
+        k, n, rings = self.shape["skull"], 40, 34
+        up = np.linspace(-np.pi / 2 * .985, np.pi / 2 * .985, rings)
+        points = []
+        for a in up:
+            z, ring = math.sin(a), math.cos(a)
+            angle = np.linspace(0, 2 * np.pi, n, endpoint=False)
+            x, y = np.cos(angle) * ring, np.sin(angle) * ring
+            low = max(0, -z)
+            jaw = 1 - (.50 if self.male else .58) * low ** (2.0 if self.male else 1.7)
+            front = y < 0
+            x = x * .086 * jaw * (1 - .06 * np.where(front, abs(y), 0))
+            y = np.where(front, y * (.093 - .018 * low), y * (.108 - .060 * low ** .8)) - .012 * low
+            z = z * .108 if z > 0 else z * (.118 if self.male else .112)
+            points.append(np.stack([x, y, np.full(n, z)], 1))
+        points = np.concatenate(points) * k
+        smooth_skull = points.copy()
+        nose = np.exp(-((points[:, 0] / (.0085 * k)) ** 2 + ((points[:, 2] + .036 * k) / (.012 * k)) ** 2)) * (points[:, 1] < 0)
+        points[:, 1] -= nose * (.0095 if self.male else .0075) * k
+        faces = [(r * n + i, r * n + (i + 1) % n, (r + 1) * n + (i + 1) % n, (r + 1) * n + i) for r in range(rings - 1) for i in range(n)]
+        faces += [tuple(reversed(range(n))), tuple(range((rings - 1) * n, rings * n))]
+        self.skull = points
+        ears = [ball((sign * .088 * k, .014 * k, -.012 * k), (.010 * k, .018 * k, .026 * k), 10, 8) for sign in (1, -1)]
+        shape = join([(points, faces), *ears])
+        plain = toon(f"{self.id} face", self.colour["skin_colour"], SKIN_SHADE, .15)
+        head = mesh_object(f"{self.id} head", shape[0] + self.head_centre, shape[1], plain, where=self.where)
+        # A round face catches light in blotches. Softer directions keep the shadow edge clean.
+        around = shape[0] / (np.linalg.norm(shape[0], axis=1)[:, None] + 1e-9)
+        head.data.normals_split_custom_set_from_vertices((around * (1, 1, .55) / np.linalg.norm(around * (1, 1, .55), axis=1)[:, None]).tolist())
+        self.dress(head, {"head": 1.0})
+        # The nose would throw a ragged shadow on the cheek. A smaller head without a nose, which no camera sees, casts the shadow.
+        head.visible_shadow = False
+        shade = mesh_object(f"{self.id} head shade", smooth_skull * .97 + self.head_centre, faces, plain, where=self.where)
+        shade.visible_camera = False
+        self.dress(shade, {"head": 1.0}, outline=False)
+        self._face(points, k)
+
+    def _face(self, skull, k):
+        """Eyes, brows and mouth are flat drawings laid on the head, redrawn for every pose."""
+        from mathutils.bvhtree import BVHTree
+        n = 40
+        faces = [(r * n + i, r * n + (i + 1) % n, (r + 1) * n + (i + 1) % n, (r + 1) * n + i) for r in range(33) for i in range(n)]
+        tree = BVHTree.FromPolygons(skull.tolist(), faces)
+        self.grid_x, self.grid_z = np.linspace(-.085 * k, .085 * k, 61), np.linspace(-.115 * k, .085 * k, 61)
+        self.grid = np.array([[(tree.ray_cast((x, -1, z), (0, 1, 0))[0] or Vector((0, -.02, 0))).y for z in self.grid_z] for x in self.grid_x])
+        eye, line = self.colour["eye_colour"], (*(c * .10 + i * .90 for c, i in zip(self.colour["hair_colour"][:3], INK[:3])), 1)
+        colours = [("white", (.90, .92, .97, 1)), ("iris", tint(eye, .75)), ("iris low", tuple(min(1, c * 1.6 + .10) for c in eye[:3]) + (1,)), ("pupil", tint(eye, .10)), ("shine", (1, 1, 1, 1)),
+                   ("line", INK), ("brow", line), ("mouth", (.17, .012, .025, 1)), ("tongue", (.62, .13, .14, 1)), ("nose", tuple(a * b for a, b in zip(self.colour["skin_colour"][:3], SKIN_SHADE)) + (1,))]
+        self.face_slots = {name: i for i, (name, _) in enumerate(colours)}
+        drawing = self._draw({"face": "calm", "strength": 1, "mouth": {}, "blink": 0, "look": 0})
+        points, all_faces, slots, count = [], [], [], 0
+        for name, flat_points, _, kind in drawing:
+            m = len(flat_points)
+            all_faces += [(count + i, count + i + 1, count + i + 1 + m // 2, count + i + m // 2) for i in range(m // 2 - 1)] if kind == "strip" else [tuple(range(count, count + m))]
+            slots += [self.face_slots[name]] * (len(all_faces) - len(slots))
+            points.append(self._lay(flat_points, 0))
+            count += m
+        self.face = mesh_object(f"{self.id} drawing", np.concatenate(points) + self.head_centre, all_faces, [flat(f"{self.id} {name}", colour) for name, colour in colours], smooth=False, where=self.where)
+        self.face.data.polygons.foreach_set("material_index", slots)
+        self.face.visible_shadow = False
+        self.dress(self.face, {"head": 1.0}, outline=False)
+
+    def _lay(self, points, lift):
+        x, z = np.clip(points[:, 0], self.grid_x[0], self.grid_x[-1]), np.clip(points[:, 1], self.grid_z[0], self.grid_z[-1])
+        fx, fz = (x - self.grid_x[0]) / (self.grid_x[1] - self.grid_x[0]), (z - self.grid_z[0]) / (self.grid_z[1] - self.grid_z[0])
+        i, j = np.minimum(fx.astype(int), 59), np.minimum(fz.astype(int), 59)
+        a, b = fx - i, fz - j
+        g = self.grid
+        y = g[i, j] * (1 - a) * (1 - b) + g[i + 1, j] * a * (1 - b) + g[i, j + 1] * (1 - a) * b + g[i + 1, j + 1] * a * b
+        return np.stack([points[:, 0], y - .0012 - lift * .00055, points[:, 1]], 1)
+
+    def _draw(self, want):
+        """Every drawn shape as (colour, 2D points, layer, kind). The number of points never changes."""
+        k, male = self.shape["skull"], self.male
+        calm, goal = np.array(FACES["calm"], float), np.array(FACES[want["face"]], float)
+        turn, high, wide, iris, corners, size, down, smile = calm + (goal - calm) * (.45 + .55 * want["strength"])
+        wide = max(.03, wide * (1 - want["blink"]))
+        w, h, middle, level = (.0205, .0145, .0370, -.010) if male else (.0218, .0210, .0355, -.014)
+        out = []
+
+        def strip(a, b):
+            return np.concatenate([a, b])
+
+        def fan(x, z, a, b, count=18, squeeze=None):
+            angle = np.linspace(0, 2 * np.pi, count, endpoint=False)
+            points = np.stack([x + np.cos(angle) * a, z + np.sin(angle) * b], 1)
+            return squeeze(points) if squeeze else points
+
+        for sign in (1, -1):
+            u = np.linspace(-1, 1, 17)
+            top = lambda q: level + h * wide * np.clip(1 - np.abs(q) ** 2.4, 0, 1) ** .62 + .0028 * q
+            low = lambda q: level - h * (.62 * min(1, wide * 1.15) - 1.0 * smile * .75) * np.clip(1 - np.abs(q) ** 2.2, 0, 1) ** .8 + .0028 * q
+            x = middle + u * w
+            upper, lower = top(u), np.minimum(low(u), top(u))
+            place = lambda a, b: np.stack([sign * a, b], 1) * k
+
+            def inside(points):
+                q = np.clip((points[:, 0] - middle) / w, -.97, .97)
+                return np.stack([middle + q * w, np.clip(points[:, 1], np.minimum(low(q), top(q)), top(q))], 1)
+
+            see = want["look"] * sign * .005
+            cx, cz = middle - .0015 + see, level + .0005 - down * .006
+            rx, rz = (.0088, .0112) if male else (.0118, .0168)
+            for name, points, layer in (
+                    ("iris", fan(cx, cz, rx * iris, rz * iris, squeeze=inside), 2), ("iris low", fan(cx, cz - rz * .42 * iris, rx * .72 * iris, rz * .48 * iris, squeeze=inside), 3),
+                    ("pupil", fan(cx, cz + .001, rx * .46 * iris, rz * .52 * iris, squeeze=inside), 4), ("shine", fan(cx - sign * .0042, cz + rz * .46, rx * .30, rz * .24, 12, inside), 5),
+                    ("shine", fan(cx + sign * .0040, cz - rz * .45, rx * .15, rz * .12, 10, inside), 5)):
+                out.append((name, place(points[:, 0], points[:, 1]), layer, "fan"))
+            for a, b in ((0, .34), (.34, .67), (.67, 1)):  # short pieces, so the white follows the round face
+                out.append(("white", strip(place(x, upper + (lower - upper) * a), place(x, upper + (lower - upper) * b)), 1, "strip"))
+            thick = (.0016 + .0036 * np.clip((u + 1) / 2, 0, 1) ** .8) * (.85 if male else 1.25)
+            wing = np.where(u > .85, (u - .85) * .030, 0)
+            out.append(("line", strip(place(x + wing, upper + thick + wing * .5), place(x + wing, upper - .0006 + wing * .4)), 6, "strip"))
+            lash = np.linspace(.15, 1, 9)
+            lx = middle + lash * w
+            out.append(("line", strip(place(lx, np.minimum(low(lash), top(lash)) + .0003), place(lx, np.minimum(low(lash), top(lash)) - .0008)), 6, "strip"))
+            v = np.linspace(-1, 1, 11)
+            bx = middle + .001 + v * w * 1.08
+            arch = level + h + .0125 + high * 1.2 + .0030 * (1 - v ** 2) + turn * .0075 * v - .0015 * max(0, turn)
+            full = (.0030 if male else .0016) * (1 - .75 * np.clip(v, 0, 1)) + .0004
+            out.append(("brow", strip(place(bx, arch + full), place(bx, arch - full)), 7, "strip"))
+        out.append(("nose", np.array([(.0010, -.043), (.0062, -.0445), (.0010, -.0462)]) * k, 1, "fan"))
+        sounds = {name: want["mouth"].get(name, 0) for name in MOUTHS}
+        total = sum(sounds.values())
+        if total > .02:
+            mw, mh = (sum(MOUTHS[s][i] * v for s, v in sounds.items()) / total for i in (0, 1))
+            gap = min(1, total) * mh * size
+            mw = .72 + (mw - .72) * min(1, total * 1.5)
+        else:
+            mw, gap = .72, want.get("gap", 0)
+        half, tall, at = .0165 * mw * (.75 + .25 * size), .0230 * gap, -.0700 if male else -.0655
+        u = np.linspace(-1, 1, 15)
+        curve = at + .0042 * corners * (u ** 2 - .4)
+        upper, lower = curve + tall * .30 * (1 - u ** 4), curve - tall * .85 * np.clip(1 - np.abs(u) ** 2.6, 0, 1)
+        place = lambda a, b: np.stack([a * half, b], 1) * k
+        for a, b in ((0, .34), (.34, .67), (.67, 1)):
+            out.append(("mouth", strip(place(u, upper + (lower - upper) * a), place(u, upper + (lower - upper) * b)), 1, "strip"))
+        out.append(("tongue", strip(place(u * .72, np.maximum(lower, lower + tall * .32 * (1 - u ** 2))), place(u * .72, lower + tall * .05)), 2, "strip"))
+        teeth = np.maximum(upper - .0040 * min(1, gap * 2.2), lower)
+        out.append(("white", strip(place(u * .86, upper), place(u * .86, teeth)), 2, "strip"))
+        line = .0011
+        out.append(("line", strip(place(u * 1.03, upper + line), place(u * 1.03, upper - line * .3)), 3, "strip"))
+        out.append(("line", strip(place(u, lower + line * .2), place(u, lower - line * (.8 if gap > .05 else .1))), 3, "strip"))
+        return out
+
+    def _hair(self):
+        k, long, rnd = self.shape["skull"], self.parts.get("hair_length", 1.0), self.random
+        cap = self.skull * (1.10, 1.10, 1.09)
+        n, rings = 40, 34
+        cap[:, 1] += .002
+        hairline = np.where(cap[:, 1] < 0, .052 * k - .020 * k * np.clip(abs(cap[:, 0]) / (.07 * k), 0, 1) ** 2, -.055 * k)
+        side = np.clip((cap[:, 1] + .03 * k) / (.07 * k), 0, 1)
+        hairline = np.where(cap[:, 1] < 0, hairline, .032 * k * (1 - side) + -.060 * k * side)
+        cap[:, 2] = np.maximum(cap[:, 2], hairline)
+        faces = [(r * n + i, r * n + (i + 1) % n, (r + 1) * n + (i + 1) % n, (r + 1) * n + i) for r in range(rings - 1) for i in range(n)]
+        faces = [f for f in faces if any(cap[i, 2] > hairline[i] + 1e-6 for i in f)]
+        locks = [((cap, faces), np.zeros(len(cap)))]
+        jitter = lambda a: rnd.uniform(-a, a)
+        if self.parts["hair"] == "hair_male":
+            for ring, count, size in ((.15, 9, .112), (.42, 11, .120), (.72, 10, .110), (.98, 7, .10)):
+                for i in range(count):
+                    a = math.radians(-168 + 336 * i / (count - 1) + jitter(7)) if ring > .2 else math.radians(-75 + 150 * i / (count - 1) + jitter(4))
+                    low = math.cos(ring * math.pi / 2)
+                    root = np.array((math.sin(a) * low * .084, -math.cos(a) * low * .090, .036 + ring * .066)) * k
+                    way = root / np.linalg.norm(root) * .55 + np.array((0, .75, .42 + .35 * ring))
+                    locks.append(hair_strand(root, way, .13, size * (.75 + .35 * long) * k * (1 + jitter(.16)), .024 * k, jitter(1)))
+            for sign in (1, -1):
+                locks.append(hair_strand(np.array((sign * .082, -.030, .035)) * k, (sign * .25, -.1, -1), .1, .070 * k, .012 * k))
+                locks.append(hair_strand(np.array((sign * .040, -.082, .064)) * k, (sign * .7, -.75, .25), .55, .080 * k, .013 * k, sign * .6))
+            for i in range(9):
+                a = math.radians(100 + 160 * i / 8)
+                locks.append(hair_strand(np.array((math.sin(a) * .082, -math.cos(a) * .095, -.015)) * k, (math.sin(a) * .5, -math.cos(a) * .7, -.7), .2, .095 * long * k, .022 * k, jitter(.6)))
+        else:
+            for x, w, size in ((-.066, .013, .100), (-.046, .015, .084), (-.026, .016, .078), (-.006, .014, .086), (.014, .015, .072), (.034, .016, .080), (.054, .015, .092), (.070, .012, .102)):
+                locks.append(hair_strand(np.array((x * .82, -.060 + abs(x) * .35, .092 - abs(x) * .32)) * k, (x * 5, -1.0, .10), .46, size * 1.22 * k, w * 1.15 * k, x * 9))
+            for i in range(14):  # the parting: locks lie over the crown on all sides but the front
+                a = math.radians(55 + 250 * i / 13 + jitter(5))
+                locks.append(hair_strand(np.array((math.sin(a) * .018, -math.cos(a) * .018 + .012, .1125)) * k, (math.sin(a), -math.cos(a), .12), .235, .150 * k, .024 * k, jitter(.8)))
+            for sign in (1, -1):
+                for y, size, w in ((-.030, .150, .011), (-.004, .215, .018), (.018, .205, .020)):
+                    locks.append(hair_strand(np.array((sign * .083, y, .034)) * k, (sign * .16, -.18, -1), .30, size * long * k, w * k, -sign * .12))
+            for level, count, size in ((.052, 11, .225), (.010, 12, .185), (-.030, 11, .145)):
+                for i in range(count):
+                    a = math.radians(84 + 192 * i / (count - 1) + jitter(4))
+                    locks.append(hair_strand(np.array((math.sin(a) * .088, -math.cos(a) * .104, level)) * k, (math.sin(a) * .42, -math.cos(a) * .55, -.60), .34, size * long * k * (1 + jitter(.12)), .025 * k, jitter(1)))
+        points, faces = join([shape for shape, _ in locks])
+        flex = np.concatenate([f for _, f in locks])
+        jag = .006 * k * np.sign(np.sin(np.arctan2(points[:, 0], -points[:, 1]) * 22))
+        shine = np.where(points[:, 2] > 0, .0065 * k - abs(points[:, 2] - .070 * k + jag * .8), -1)
+        hair = mesh_object(f"{self.id} hair", points + self.head_centre, faces, self.hair, attributes={"shine": shine}, where=self.where)
+        hair.visible_shadow = False
+        self.dress(hair, {"head": 1.0})
+        self.hair_object, self.hair_rest, self.hair_flex = hair, points + self.head_centre, flex[:, None] ** 1.7
+
+    def _pieces(self):
+        pieces, s, b = self.parts["pieces"], self.shape, self.build
+        self.tails, self.cape = [], None
+        neck, chest = s["neck"], s["chest"]
+        if "belt" in pieces:
+            waist = [t for t in s["torso"] if t[0] >= s["spine"] - .01][0]
+            angle = np.linspace(0, 2 * np.pi, 33)
+            ring = [(math.cos(a) * (waist[1] * b + .016), math.sin(a) * (waist[2] * b + .018) + .004, s["spine"] + .012) for a in angle]
+            self.dress(mesh_object(f"{self.id} belt", *tube(ring, [(.011, .024)] * 33, 8, False), self.piece, where=self.where), {"hips": .5, "spine": .5})
+        if "shoulder_armour" in pieces:
+            x, y, z = s["shoulder"]
+            plates = []
+            for layer in range(3):
+                centre, size = np.array((x + .012 + layer * .020, y, z + .022 - layer * .036)), np.array((.072, .084, .058)) * b * (1.05 - layer * .03)
+                p, f = ball(centre, size, 18, 12)
+                p[:, 2] = np.maximum(p[:, 2], centre[2] - .006)
+                plates.append((p, f))
+            for side, shape in (("left", join(plates)), ("right", mirrored(join(plates)))):
+                self.dress(mesh_object(f"{self.id} {side} armour", *shape, self.piece, where=self.where), {"chest": .45, f"{side}UpperArm": .55})
+        if "scarf" in pieces:
+            angle = np.linspace(0, 2 * np.pi, 41)
+            rings = []
+            for lift, wide, thick in ((-.006, .080, .027), (.030, .070, .025)):
+                path = [(math.cos(a) * wide * 1.02, math.sin(a) * wide * .92 + .004 - .006 * math.sin(-a), neck + lift + .010 * math.sin(a) + .004 * math.sin(3 * a)) for a in angle]
+                rings.append(tube(path, [(thick * .75, thick)] * 41, 12, False))
+            self.dress(mesh_object(f"{self.id} scarf", *join(rings), self.piece, where=self.where), {"chest": .6, "neck": .4})
+            for offset, length, width in ((.030, .62, .052), (-.012, .50, .045)):
+                self.tails.append(self._cloth(f"{self.id} tail", (offset, .085, neck + .004), length, width, 12, 3))
+        if "cape" in pieces:
+            self.cape = self._cloth(f"{self.id} cape", (0, .085, neck - .035), .98, .40, 12, 13)
+            angle = np.linspace(0, 2 * np.pi, 41)
+            path = [(math.cos(a) * .105 * b, math.sin(a) * .088 * b + .006, neck - .018 + .016 * math.sin(a)) for a in angle]
+            self.dress(mesh_object(f"{self.id} collar", *tube(path, [(.020, .030)] * 41, 10, False), self.piece, where=self.where), {"chest": 1.0})
+
+    def _cloth(self, name, anchor, length, width, rows, columns):
+        faces = [(r * columns + i, (r + 1) * columns + i, (r + 1) * columns + i + 1, r * columns + i + 1) for r in range(rows - 1) for i in range(columns - 1)]
+        thing = mesh_object(name, np.zeros((rows * columns, 3)), faces, self.piece, outline=True, open_edge=True, where=self.where)
+        self.outlined.append(thing)
+        return {"thing": thing, "anchor": Vector(anchor), "length": length, "width": width, "rows": rows, "columns": columns, "phase": self.random.uniform(0, 6)}
+
+    # --- every new pose ---
+
+    def express(self, face):
+        drawing = [self._lay(points, layer) for _, points, layer, _ in self._draw(face)]
+        move_points(self.face, np.concatenate(drawing) + self.head_centre)
+
+    def flow(self, t, facing, wind):
+        """Hair, scarf and cape hang down, trail behind the movement and wave in the wind."""
+        back = self.turns["head"].inverted() @ (turned(UP, -facing) @ (-self.speed)) * .030
+        back = back * min(1, .10 / max(.10, back.length))
+        drop = self.turns["head"].inverted() @ Vector((0, 0, -1)) - Vector((0, 0, -1))
+        wave = np.array((math.sin(t * 3.1) * .008, math.sin(t * 2.3 + 1) * .010 + .006, 0)) * (wind / .35)
+        move_points(self.hair_object, self.hair_rest + self.hair_flex * (np.array(back) + np.array(drop) * .05 + wave))
+        for cloth in [*self.tails, *([self.cape] if self.cape else [])]:
+            self._hang(cloth, t, wind)
+
+    def _hang(self, cloth, t, wind):
+        rows, columns, scale = cloth["rows"], cloth["columns"], self.scale
+        turn = self.world.to_quaternion() @ self.turns["chest"]
+        across, behind = turn @ LEFT, turn @ Vector((0, 1, 0))
+        rest = self.rest["chest"]
+        at = self.world @ (self.places["chest"] + self.turns["chest"] @ (cloth["anchor"] - rest))
+        broad = cloth is self.cape
+        step, points = cloth["length"] * scale / (rows - 1), []
+        for r in range(rows):
+            f = r / (rows - 1)
+            half = cloth["width"] * scale * ((.36 + .30 * f ** .7) if broad else .5 * (1 - .25 * f))
+            for i in range(columns):
+                q = i / (columns - 1) * 2 - 1
+                fold = .030 * f * math.sin(q * 7 + t * 2.2 + cloth["phase"]) if broad else 0
+                wrap = -.075 * (abs(q) ** 2) * (1 - .5 * f) if broad else 0
+                points.append(at + across * (q * half) + behind * ((fold + wrap) * scale))
+            swing = math.sin(t * 4.2 - r * .62 + cloth["phase"])
+            way = Vector((0, 0, -1)) + behind * ((.10 if broad else .42) + wind * (.30 + .35 * swing) * (.5 + f)) + across * (.10 * math.sin(t * 2.7 - r * .5)) - self.speed * (.13 if broad else .30)
+            at = at + way.normalized() * step
+            at.z = max(at.z, .02)
+        move_points(cloth["thing"], points)

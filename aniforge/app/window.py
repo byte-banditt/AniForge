@@ -11,6 +11,7 @@ from ..sarvam.client import Sarvam
 from ..sarvam.voices import Flash, load_voice_model
 from ..shared import formats
 from .blender import Blender
+from .captions import draw_captions
 from .characters import CharactersPage
 from .export import ExportPage
 from .idea import IdeaPage
@@ -164,6 +165,7 @@ class Window(QMainWindow):
 
         def task(tell):
             job = store.build(mode, shots)
+            draw_captions(job, store.job_folder)
             blender.run(store.job_folder, on_event=lambda e: tell(lambda e: event(e, job), e))
 
         def finished(_):

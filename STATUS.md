@@ -20,15 +20,15 @@ Updated 25 December 2026. Words used here: **works** (run for real), **failed**,
 |---|---|
 | Project format, shot plan format, checks | Works, waiting for the Windows side to review `aniforge/shared/CONTRACT.md` |
 | Sample job, with a test tone instead of a voice | Works on the Mac, untested on Windows |
-| Catalogue | 20 moves and 12 cameras named. Clip, length, contact and reach are empty until the Windows side measures them |
+| Catalogue | 20 moves and 12 cameras named. Clip, length, contact and reach are still empty. The renderer's README proposes lengths and contacts, and both sides must agree before they go in |
 
 ## GL One spoken line, Mac side
 
 | Item | Result |
 |---|---|
 | Shouted Hindi line with mouth shapes, made from the app window | Works. 1.9 seconds, Saaras heard every word |
-| All 8 film lines with Flash, as a job folder | Works. Every word check passed and every line fits its shot. The folder is `local/first_cut/last-gate/render`, which Git ignores, so copy it to the Windows laptop by hand |
-| Mouth shapes on a face | Untested. Needs the renderer |
+| All 8 film lines with Flash, as a job folder | Works. Every word check passed and every line fits its shot. The folder is `local/first_cut/last-gate/render`, which Git ignores, so copy it to the Windows laptop by hand. It is set to the final 1080p render and holds the captions. The preview is in `out/preview/film.mp4` |
+| Mouth shapes on a face | Works. In the film file all 8 voices start exactly where their mouth movement starts. Nobody has judged how well lips and voice fit |
 
 These are first takes with the default voices. Nobody has listened to them, and no Hindi or Marathi speaker has checked the lines.
 
@@ -36,8 +36,23 @@ These are first takes with the default voices. Nobody has listened to them, and 
 
 | Item | Result |
 |---|---|
-| The app starts Blender, shows progress, reports the reason of a failure, stops it | Works on the Mac with a stand-in renderer that draws a cube |
-| The real renderer, `aniforge/blender/render_job.py` | Not here yet |
+| The app starts Blender, shows progress, reports the reason of a failure, stops it | Works on the Mac |
+| First renderer, `aniforge/blender/` | Works on the Mac. **Untested on Windows**, so G2 is not done yet |
+| The Last Gate as a preview, started by the app's own code | Works. 15 shots, 45 seconds, 640×360, H.264 and AAC, captions in Hindi and Marathi. 3 minutes 20 seconds on the M4. After a change to one shot of 3 seconds: 23 seconds |
+| Every blow touches | Works. 126 fights: 7 attacks, both sides, 3 pairs of sizes, against nothing, a block and a dodge. The largest gap is 0.5 cm |
+| Every move, direction, camera and effect | Works. The camera stays in the courtyard and never jumps |
+| Only changed shots are made again | Works. A stopped render goes on where it was, and gives the same files again |
+| Final 1080p | One test frame on the Mac, about 1 second. No whole film: that is the Windows laptop's job |
+
+**The characters are stand-ins**, built from simple shapes by our own code, because the downloads are not approved. The pictures were judged only by the agent that made them.
+
+**Problems found and fixed**
+
+- Blender tears Hindi and Marathi letters apart. The app draws the captions now, and the renderer lays them over the film.
+- Small fighters missed the head of tall ones by up to 24 cm. They leap now.
+- Blender hides the date and render time in every picture. This is switched off, also in the film.
+
+**Not done:** sounds of rain and hits, swinging hair on imported characters. Hands are always fists.
 
 ## G3 Characters, G4 Story and retake
 
@@ -49,9 +64,9 @@ These are first takes with the default voices. Nobody has listened to them, and 
 | "Make this shot angrier" | Works. The line becomes angry, but the camera and strength stayed the same |
 | Undo, versions of a line, a longer shot for longer speech | Works |
 | Character parts from a description | Works. Wishes that are not in the list, such as a spear, are reported |
-| Import of `.vrm` | Works with small files made by the tests. Untested with a real character |
+| Import of `.vrm`, versions 0 and 1 | Works with files that the tests make from our own character. They move, speak and get our colours. Untested with a real character from outside |
 | Recording with the microphone | Untested |
-| Character pictures, stills, preview, final video | Untested. Needs the renderer |
+| Character pictures, stills, preview | Work from the app window. Final video: see G2 |
 | Install from the README | Works on this Mac in a fresh copy, all tests passed. Untested on another Mac |
 | The app on Windows | Untested |
 
@@ -99,10 +114,11 @@ This was done by the same agent that wrote the app. G7 still needs a fresh revie
 
 ## Waiting for people
 
-- Windows side: review `aniforge/shared/CONTRACT.md`, measure the moves, write the renderer.
+- Windows side: run the renderer and its tests on Windows, and review `aniforge/shared/CONTRACT.md`.
+- Both sides: agree to the two proposals in `aniforge/blender/README.md` (caption pictures, lengths of the moves).
 - Owner: preview model ID, tags, voices and price in `preview.local.json`, and approval of the downloads (VRM add-on, CC0 models, moves).
 - Fluent speakers: approve the Hindi and Marathi film lines and the two test sentences.
 - Listeners: three per language for the voice test.
 - Owner: choose the voices of Tara and Rudra.
 - Both sides: agree who makes rain, hits and the sound mix.
-- Owner: a licence for this code, and approval before anything is pushed.
+- Owner: a licence for this code, and approval before anything is pushed. Blender's makers ask that published scripts which use its Python functions have a GPL-compatible licence, and `aniforge/blender/` does.

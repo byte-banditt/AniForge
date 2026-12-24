@@ -1,0 +1,128 @@
+"""The real renderer in the real Blender, on a film of two short shots."""
+
+import json
+import shutil
+import struct
+import subprocess
+from pathlib import Path
+
+import pytest
+
+from aniforge import config
+from aniforge.app.blender import Blender, BlenderError, command
+from aniforge.shared.job import build_job
+
+HERE = Path(__file__).parent
+SAMPLE = HERE.parent / "aniforge/shared/sample_project"
+BLENDER = Path(config.settings()["blender"])
+pytestmark = [pytest.mark.blender, pytest.mark.skipif(not BLENDER.is_file(), reason="Blender is not installed")]
+
+
+@pytest.fixture(scope="module")
+def qt():
+    import os
+    os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+    from PySide6.QtWidgets import QApplication
+    return QApplication.instance() or QApplication([])
+
+
+class Film:
+    def __init__(self, place):
+        self.place, self.job_folder = place, place / "render"
+        shutil.copytree(SAMPLE, place)
+        self.project = json.loads((place / "project.json").read_text(encoding="utf-8"))
+        self.project["shots"] = [shot for shot in self.project["shots"] if shot["id"] in ("shot_03", "shot_08")]
+        self.project["lines"] = [line for line in self.project["lines"] if line["id"] == "line_02"]
+        self.project["shots"][0]["seconds"], self.project["shots"][1]["seconds"] = 2.25, 1.5
+        self.project["shots"][1]["effects"].append("title_card")
+
+    def render(self, mode="preview", captions=True):
+        from aniforge.app.captions import draw_captions
+        (self.place / "project.json").write_text(json.dumps(self.project), encoding="utf-8")
+        job = build_job(self.place, self.job_folder, mode)
+        if captions:
+            draw_captions(job, self.job_folder)
+        events = []
+        Blender(BLENDER).run(self.job_folder, on_event=events.append)
+        return job, {e["shot"]: e["reused"] for e in events if e["event"] == "shot_done"}, events
+
+    def frames(self, shot):
+        return sorted((self.job_folder / "out/preview" / f"{shot['id']}-{shot['key'][:10]}").glob("0*.png"))
+
+
+@pytest.fixture(scope="module")
+def film(qt, tmp_path_factory):
+    return Film(tmp_path_factory.mktemp("film") / "project")
+
+
+def test_a_film_has_every_frame_sound_and_length(film):
+    with pytest.raises(BlenderError, match="caption pictures are missing"):
+        film.render(captions=False)
+    job, reused, events = film.render()
+    assert reused == {"shot_03": False, "shot_08": False} and events[-1] == {"event": "film_done", "file": "out/preview/film.mp4"}
+    assert [len(film.frames(shot)) for shot in job["shots"]] == [54, 36]
+    assert not any(word in film.frames(job["shots"][0])[0].read_bytes() for word in (b"Date", b"RenderTime", b"File"))
+    data = (film.job_folder / "out/preview/film.mp4").read_bytes()
+    assert b"avc1" in data and b"mp4a" in data  # H.264 and AAC
+    header = data.index(b"mvhd") + 4
+    scale, length = struct.unpack(">II", data[header + 12:header + 20])
+    assert length / scale == pytest.approx(90 / 24, abs=.05)
+
+
+def test_only_the_changed_shot_is_made_again_and_the_rest_stays_identical(film):
+    job, reused, _ = film.render()
+    assert reused == {"shot_03": True, "shot_08": True}
+    kick, times = film.frames(job["shots"][1]), [f.stat().st_mtime_ns for f in film.frames(job["shots"][1])]
+    film.project["shots"][0]["camera"] = "close_up"
+    changed, reused, _ = film.render()
+    assert reused == {"shot_03": False, "shot_08": True} and changed["shots"][0]["key"] != job["shots"][0]["key"]
+    assert [f.stat().st_mtime_ns for f in kick] == times
+
+
+def test_a_stopped_render_goes_on_and_gives_the_same_pictures(film):
+    job, _, _ = film.render()
+    pictures = film.frames(job["shots"][1])
+    before = [f.read_bytes() for f in pictures]
+    assert len(set(before)) > 20
+    for one in pictures[7:]:
+        one.unlink()
+    (pictures[0].parent / "done.json").unlink()
+    kept = pictures[0].stat().st_mtime_ns
+    _, reused, _ = film.render()
+    assert reused == {"shot_03": True, "shot_08": False} and pictures[0].stat().st_mtime_ns == kept
+    assert [f.read_bytes() for f in pictures] == before
+
+
+def test_every_blow_touches_and_every_camera_move_and_effect_works():
+    done = subprocess.run(command(BLENDER, HERE / "probe_shots.py"), capture_output=True, text=True, timeout=150)
+    assert "CHECKED 0 problems" in done.stdout, "\n".join(line for line in done.stdout.splitlines() if "PROBLEM" in line or "Error" in line)
+
+
+def test_imported_characters_of_both_versions(qt, tmp_path):
+    from PySide6.QtGui import QImage
+    subprocess.run(command(BLENDER, HERE / "make_vrm.py", tmp_path), check=True, capture_output=True, timeout=60)
+
+    def draw(file):
+        (tmp_path / "one.json").write_text(json.dumps({"id": "one", "name": "One", "source": {"type": "vrm", "file": file}}))
+        Blender(BLENDER).run("--character", tmp_path / "one.json", tmp_path / "one.png")
+        return QImage(str(tmp_path / "one.png"))
+    new, old = draw("new.vrm"), draw("old.vrm")
+    assert (new.width(), new.height()) == (720, 900)
+    spots = [(x, y) for x in range(270, 450, 3) for y in range(160, 300, 3)]
+    skin = [sum(p.red() > 150 and p.red() > p.blue() + 40 for p in (one.pixelColor(*spot) for spot in spots)) for one in (new, old)]
+    assert skin[0] > 150 and skin[1] == pytest.approx(skin[0], rel=.1)  # version 0 is turned round, so both show the face
+    assert len({new.pixel(*spot) for spot in spots}) > 30
+
+    data = (tmp_path / "new.vrm").read_bytes()
+    size = struct.unpack("<I", data[12:16])[0]
+    content = json.loads(data[20:20 + size])
+    for name, change, reason in (("bones", lambda c: c["extensions"]["VRMC_vrm"]["humanoid"]["humanBones"].pop("leftHand"), "no usable bone for: leftHand"),
+                                 ("outside", lambda c: c.update(images=[{"uri": "../../secret.png"}]), "files outside of itself"),
+                                 ("empty", lambda c: c.pop("extensions"), "no VRM character")):
+        broken = json.loads(json.dumps(content))
+        change(broken)
+        raw = json.dumps(broken).encode()
+        raw += b" " * (-len(raw) % 4)
+        (tmp_path / f"{name}.vrm").write_bytes(data[:8] + struct.pack("<III", 20 + len(raw) + len(data) - 20 - size, len(raw), 0x4E4F534A) + raw + data[20 + size:])
+        with pytest.raises(BlenderError, match=reason):
+            draw(f"{name}.vrm")

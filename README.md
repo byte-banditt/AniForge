@@ -4,7 +4,7 @@ Speak an idea in an Indian language. Sarvam writes and voices a short anime scen
 
 AniForge is a desktop app for Mac and Windows. You can change every line, voice, move and camera, and only the shots you changed are rendered again.
 
-> **State of this copy:** the app, the script, the voices and the mouth shapes work. The renderer (`aniforge/blender/`) is not in this copy yet, so it cannot make pictures or video. [STATUS.md](STATUS.md) lists what works, what failed and what is untested.
+> **State of this copy:** on the Mac it goes from an idea to a film with voices and captions. The characters are simple stand-ins, rain and hits make no sound yet, and Windows is untested. [STATUS.md](STATUS.md) lists what works, what failed and what is untested.
 
 ## Set up
 
@@ -63,12 +63,13 @@ The app stops at 700 credits. It counts them from the public price list, so comp
 git config core.hooksPath tools/hooks
 ```
 
-The tests spend no credits. `tests/test_blender.py` starts the real Blender. The Git hook looks for keys and private names before every push.
+The tests spend no credits. Those that start the real Blender take about 90 seconds; `-m "not blender"` leaves them out. The Git hook looks for keys and private names before every push.
 
 | Folder | Content |
 |---|---|
 | `aniforge/shared/` | Project format, checks, job folder. [CONTRACT.md](aniforge/shared/CONTRACT.md) describes what the renderer receives and returns |
 | `aniforge/app/` | The desktop app |
+| `aniforge/blender/` | The renderer. [Its README](aniforge/blender/README.md) explains how it works |
 | `aniforge/sarvam/` | Sarvam requests, credit limit, script writing |
 | `aniforge/voice/` | Voice versions, word check, mouth shapes |
 | `aniforge/lab/` | The voice test |

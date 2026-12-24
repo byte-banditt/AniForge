@@ -8,6 +8,7 @@ from PySide6.QtWidgets import QProgressBar
 
 from ..shared.job import JobError
 from ..voice.takes import make_take
+from .captions import draw_captions
 from .ui import Page, Panel, button, label, row
 
 
@@ -90,7 +91,7 @@ class ExportPage(Page):
 
     def save_job(self):
         try:
-            self.app.store.build("final")
+            draw_captions(self.app.store.build("final"), self.app.store.job_folder)
         except JobError as error:
             return self.app.fail(error)
         QDesktopServices.openUrl(QUrl.fromLocalFile(str(self.app.store.job_folder)))
