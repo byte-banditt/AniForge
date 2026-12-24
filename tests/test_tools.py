@@ -60,3 +60,35 @@ def test_key_file(tmp_path, monkeypatch):
     assert config.api_key() == "new" and "OTHER=1" in (tmp_path / ".env").read_text()
     with pytest.raises(ValueError):
         config.save_api_key("two\nlines")
+
+
+def test_the_package_for_windows(tmp_path, monkeypatch):
+    import shutil
+    import zipfile
+
+    import pack_windows
+    from aniforge.shared.job import build_job
+    project, word = tmp_path / "project", "-".join(["secret", "of", "this", "test"])  # the package holds this file too
+    shutil.copytree(ROOT / "aniforge/shared/sample_project", project)
+    with pytest.raises(SystemExit, match="Render the preview first"):
+        pack_windows.pack(project, tmp_path / "a.zip")
+    job = build_job(project, project / "render", "preview")
+    for shot in job["shots"]:
+        place = project / "render/out/preview" / f"{shot['id']}-{shot['key'][:10]}"
+        place.mkdir(parents=True)
+        for number in range(1, shot["frames"] + 1):
+            (place / f"{number:04d}.png").write_bytes(b"picture")
+        (place / "done.json").write_text("{}")
+    (project / "render/out/preview/film.mp4").write_bytes(b"a film with " + word.encode())
+    monkeypatch.setattr(secret_scan, "private_strings", lambda: {"preview model name": word})
+    with pytest.raises(SystemExit, match="mac/film.mp4: preview model name"):
+        pack_windows.pack(project, tmp_path / "a.zip")
+    assert not (tmp_path / "a.zip").exists()
+    (project / "render/out/preview/film.mp4").write_bytes(b"film")
+    pack_windows.pack(project, tmp_path / "a.zip")
+    with zipfile.ZipFile(tmp_path / "a.zip") as archive:
+        names = {name.removeprefix("AniForge_Windows/") for name in archive.namelist()}
+        start = archive.read("AniForge_Windows/START.bat")
+    assert {"START.bat", "job/job.json", "job/captions/index.json", "mac/film.mp4", "code/aniforge/blender/render_job.py", "code/tools/same_job.py"} <= names
+    assert not [name for name in names if name.startswith("job/out") or ".env" in name or "Spec" in name or "local/" in name]
+    assert start.count(b"\n") == start.count(b"\r\n")  # cmd.exe loses its place in files with Mac line ends

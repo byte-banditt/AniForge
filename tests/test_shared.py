@@ -140,7 +140,10 @@ def test_a_path_out_of_the_project_is_refused(tmp_path):
     with pytest.raises(JobError, match="unsafe"):
         build_job(folder, job)
     edit(folder, lambda p: p["lines"][0]["takes"][0].update(file="audio/link.wav"))
-    (folder / "audio/link.wav").symlink_to(tmp_path / "secret.wav")
+    try:
+        (folder / "audio/link.wav").symlink_to(tmp_path / "secret.wav")
+    except OSError:
+        pytest.skip("Windows makes links only for administrators and in developer mode")
     with pytest.raises(JobError, match="Missing file"):
         build_job(folder, job)
 

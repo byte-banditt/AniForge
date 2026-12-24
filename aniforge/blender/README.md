@@ -57,3 +57,11 @@ These need a change in `shared/`, so they are only proposals:
 | `knockdown` | 1.3 | |
 | `get_up` | 3.2 | |
 | `power_up` | 1.1 | |
+
+## The same job on the other laptop
+
+```bash
+.venv/bin/python tools/pack_windows.py local/first_cut/last-gate local/AniForge_Windows.zip
+```
+
+This packs the committed code, the job and some of the Mac's pictures. On Windows, `START.bat` renders the job and `tools/same_job.py` compares the result: number of pictures, length and size of the film, sound, and the look of 60 pictures. A picture passes when at most 0.1 % of it looks different.

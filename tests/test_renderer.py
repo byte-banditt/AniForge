@@ -93,6 +93,26 @@ def test_a_stopped_render_goes_on_and_gives_the_same_pictures(film):
     assert [f.read_bytes() for f in pictures] == before
 
 
+def test_the_check_for_the_other_computer_finds_a_changed_picture(film, tmp_path):
+    job, _, _ = film.render()
+    made, other = film.job_folder / "out/preview", tmp_path / "other"
+    for shot in job["shots"]:
+        for picture in film.frames(shot)[::18]:
+            (other / picture.parent.name).mkdir(parents=True, exist_ok=True)
+            shutil.copy(picture, other / picture.parent.name)
+    shutil.copy(made / "film.mp4", other)
+
+    def check():
+        done = subprocess.run(command(BLENDER, HERE.parent / "tools/same_job.py", film.job_folder, other, tmp_path / "result"), capture_output=True, timeout=60)
+        return done.returncode, (tmp_path / "result/result.txt").read_text(encoding="utf-8")
+    code, said = check()
+    assert code == 0 and "SAME JOB, SAME FILM" in said and "5 of 5 pictures compared, 5 without a visible difference" in said, said
+    kick = film.frames(job["shots"][1])
+    shutil.copy(kick[20], other / kick[18].parent.name / kick[18].name)  # the pose of two frames later
+    code, said = check()
+    assert code == 1 and "PROBLEM Look" in said and kick[18].name in said and (tmp_path / "result/difference_1.png").is_file(), said
+
+
 def test_every_blow_touches_and_every_camera_move_and_effect_works():
     done = subprocess.run(command(BLENDER, HERE / "probe_shots.py"), capture_output=True, text=True, timeout=150)
     assert "CHECKED 0 problems" in done.stdout, "\n".join(line for line in done.stdout.splitlines() if "PROBLEM" in line or "Error" in line)

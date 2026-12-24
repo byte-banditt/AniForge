@@ -37,7 +37,7 @@ These are first takes with the default voices. Nobody has listened to them, and 
 | Item | Result |
 |---|---|
 | The app starts Blender, shows progress, reports the reason of a failure, stops it | Works on the Mac |
-| First renderer, `aniforge/blender/` | Works on the Mac. **Untested on Windows**, so G2 is not done yet |
+| First renderer, `aniforge/blender/` | Works on the Mac. **Untested on Windows**, so G2 is not done yet. `tools/pack_windows.py` packs the job for a test there |
 | The Last Gate as a preview, started by the app's own code | Works. 15 shots, 45 seconds, 640×360, H.264 and AAC, captions in Hindi and Marathi. 3 minutes 20 seconds on the M4. After a change to one shot of 3 seconds: 23 seconds |
 | Every blow touches | Works. 126 fights: 7 attacks, both sides, 3 pairs of sizes, against nothing, a block and a dodge. The largest gap is 0.5 cm |
 | Every move, direction, camera and effect | Works. The camera stays in the courtyard and never jumps |
@@ -114,7 +114,8 @@ This was done by the same agent that wrote the app. G7 still needs a fresh revie
 
 ## Waiting for people
 
-- Windows side: run the renderer and its tests on Windows, and review `aniforge/shared/CONTRACT.md`.
+- Windows side: unpack `local/AniForge_Windows.zip`, start `START.bat`, and send the folder `result` back. This Mac cannot reach the Windows laptop, so a person has to copy the file.
+- Windows side: review `aniforge/shared/CONTRACT.md`. It is in the same package, in `code`.
 - Both sides: agree to the two proposals in `aniforge/blender/README.md` (caption pictures, lengths of the moves).
 - Owner: preview model ID, tags, voices and price in `preview.local.json`, and approval of the downloads (VRM add-on, CC0 models, moves).
 - Fluent speakers: approve the Hindi and Marathi film lines and the two test sentences.
