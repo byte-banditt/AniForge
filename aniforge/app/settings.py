@@ -31,7 +31,6 @@ class SettingsPage(Page):
         self.billing = label("", "warning")
         fields = form()
         fields.addRow("API key", row(self.key, button("Save key", self.save_key), stretch=self.key))
-        fields.addRow("", self.key_state)
         fields.addRow("Voice model", self.voice)
         self.rate = QLineEdit()
         self.rate.setPlaceholderText("Credits per 1,000 characters")
@@ -39,6 +38,7 @@ class SettingsPage(Page):
         fields.addRow("", self.billing)
         fields.addRow("Preview price", row(self.rate, button("Save and use preview", self.save_price), stretch=self.rate))
         sarvam.box.addLayout(fields)
+        sarvam.add(self.key_state)
         sarvam.add(label("What is sent to Sarvam: your recordings, your ideas and scripts, character descriptions, and the made voices when their words are checked. "
                          "Characters, pictures and videos stay on this computer. All voices in your films are AI-generated.", "soft"))
 
@@ -101,7 +101,7 @@ class SettingsPage(Page):
 
     def refresh(self):
         settings, spent = config.settings(), Ledger().summary()
-        self.key_state.setText("A key is saved in the .env file on this computer." if config.api_key() else "No key yet. Samples open without one.")
+        self.key_state.setText("\u2713 A key is saved in the .env file on this computer." if config.api_key() else "No key yet. Paste yours above and press Save key. Samples open without one.")
         choose(self.voice, settings["voice_model"])
         if not self.rate.hasFocus():
             try:

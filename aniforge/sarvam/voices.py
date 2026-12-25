@@ -57,6 +57,16 @@ class VoiceModel:
     def describe(self, speaker):
         return speaker.replace("_", " ")
 
+
+    def label(self, voice):
+        """For people: sanchita_hi_social becomes "Sanchita (woman, social)"."""
+        name, _, rest = voice.partition("_")
+        if voice in getattr(self, "_real", {}):
+            return f"Voice {rest}"
+        style = rest.partition("_")[2].replace("_", " ")
+        about = [{"female": "woman", "male": "man"}.get(self.bodies.get(voice), ""), style]
+        return f"{name.capitalize()} ({', '.join(filter(None, about))})"
+
     def cost(self, text):
         return None if self.credits is None else len(text) * self.credits / 1000
 

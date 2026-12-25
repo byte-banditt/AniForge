@@ -2,20 +2,27 @@
 
 import shutil
 
-from PySide6.QtCore import Qt
-from PySide6.QtGui import QColor, QPixmap
-from PySide6.QtWidgets import QCheckBox, QColorDialog, QFileDialog, QGridLayout, QHBoxLayout, QLineEdit, QMessageBox, QWidget
+from PySide6.QtCore import Qt, QUrl
+from PySide6.QtGui import QColor
+from PySide6.QtMultimedia import QAudioOutput, QMediaPlayer
+from PySide6.QtWidgets import QCheckBox, QColorDialog, QFileDialog, QGridLayout, QHBoxLayout, QLineEdit, QMessageBox, QVBoxLayout, QWidget
 
 from ..config import write_json
 from ..sarvam import director
-from ..shared.formats import CATALOGUE, DEFAULT_STYLE, LANGUAGES
+from ..shared.formats import CATALOGUE, DEFAULT_STYLE, LANGUAGES, chosen_take
 from ..shared.job import digest
-from ..voice.takes import casting_key
+from ..voice.takes import casting_key, make_take
 from . import vrm
-from .blender import RENDER_SCRIPT
+from .scene import Poster, colour_of
+from .steps import without_look
 from .ui import Page, Panel, TextBox, button, choose, combo, form, label, offer, row, set_slider, slider
 
 MENU = CATALOGUE["parts"]
+
+
+# The catalogue only says "Outfit 1" and "Hair sample, male". Better names for it are proposed in aniforge/blender/README.md.
+NAMES = {"outfit_1": "Short coat, high boots", "outfit_2": "Long wide coat", "outfit_3": "Sleeveless top, trousers", "outfit_4": "Loose jacket, low boots",
+         "hair_female": "Long, with a fringe", "hair_male": "Short and spiky", "female": "Woman", "male": "Man"}
 
 
 def default_parts():
@@ -27,9 +34,15 @@ class Card(Panel):
     def __init__(self, page, character_id):
         super().__init__()
         self.page, self.app, self.id = page, page.app, character_id
-        self.picture = label("", "soft")
-        self.picture.setFixedHeight(220)
-        self.picture.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.box.setContentsMargins(0, 0, 0, 0)
+        self.box.setSpacing(0)
+        self.picture, below = Poster(), QWidget()
+        below.setObjectName("clear")  # otherwise it covers the round corners
+        self.box.addWidget(self.picture)
+        self.box.addWidget(below, 1)
+        self.box = QVBoxLayout(below)
+        self.box.setContentsMargins(16, 14, 16, 16)
+        self.box.setSpacing(10)
         self.name = QLineEdit()
         self.name.editingFinished.connect(lambda: self.name.text().strip() and self.change(name=self.name.text().strip()))
         self.language = combo([], lambda: self.change(language=self.language.currentData()))
@@ -38,27 +51,33 @@ class Card(Panel):
         self.voice.setPlaceholderText("Auto cast, or describe the voice and delivery")
         self.voice.editingFinished.connect(self.direct_voice)
         self.casting = label("", "soft")
-        fields = form()
-        fields.addRow("Name", self.name)
-        fields.addRow("Language", self.language)
-        fields.addRow("Voice direction", self.voice)
-        fields.addRow("", self.casting)
+        self.redraw = button("Show the new look", self.draw)
+        self.try_voice = button("Listen", self.listen, tip="Speaks the first line of this character")
+        who, speech = form(), form()
+        who.addRow("Name", self.name)
+        speech.addRow("Language", self.language)
+        speech.addRow("Voice direction", row(self.voice, self.try_voice, stretch=self.voice))
+        speech.addRow("", self.casting)
         self.description = TextBox(76, "A young guard with short silver hair, red scarf, serious eyes.")
         self.description.setAccessibleName("Description of the character")
         self.description.left.connect(lambda: self.change(description=self.description.toPlainText().strip()))
-        self.choose = button("Generate a new design", self.ask, main=True)
-        self.load = button("Import .vrm", self.import_file)
+        self.choose = button("Generate a new design", self.ask)
+        self.load = button("Import...", self.import_file, tip="A character from a .vrm file whose licence allows your film")
         self.missing = label("", "soft")
-        self.add(self.picture)
-        self.box.addLayout(fields)
-        self.add(self.description, row(self.choose, self.load), self.missing)
+        self.redraw_row = row(self.redraw)
+        self.add(self.redraw_row)
+        self.box.addLayout(who)
+        self.add(label("Look", "heading"), self.description, row(self.choose, self.load), self.missing, label("Voice", "heading"))
+        self.box.addLayout(speech)
 
         self.imported = label()
         self.add(self.imported)
+        self.by_hand = label("Change the look by hand", "heading")
+        self.add(self.by_hand)
         self.maker, parts = QWidget(), form()
         self.maker.setLayout(parts)
         parts.setContentsMargins(0, 0, 0, 0)
-        self.slots = {slot: combo([(k, v["label"]) for k, v in MENU[slot].items()], self.push) for slot in ("body", "hair", "outfit")}
+        self.slots = {slot: combo([(k, NAMES.get(k, v["label"])) for k, v in MENU[slot].items()], self.push) for slot in ("body", "hair", "outfit")}
         for slot, box in self.slots.items():
             parts.addRow(slot.capitalize(), box)
         self.pieces, grid_holder = {}, QWidget()
@@ -76,7 +95,7 @@ class Card(Panel):
         for name, item in MENU["colours"].items():
             self.colours[name] = button("", lambda name=name: self.pick_colour(name))
             parts.addRow(item["label"], self.colours[name])
-        self.add(row(button("Show a picture", self.draw)), self.maker)
+        self.add(self.maker)
         self.box.addStretch(1)
 
     @property
@@ -117,6 +136,7 @@ class Card(Panel):
             self.page.missing[self.id] = answer["not_available"]
             self.set_parts(answer["parts"])
             self.app.refresh()
+            self.page.draw([self.id])
 
         self.app.run("Sarvam 105B is designing the character", lambda tell: director.choose_parts(self.app.sarvam(), text), done)
 
@@ -156,24 +176,26 @@ class Card(Panel):
         return self.app.store.place() / "characters" / f"{self.id}-{digest(look)[:10]}.png" if source else None
 
     def draw(self):
-        character, target = self.character, self.picture_path()
-        if not target:
-            return self.app.fail("Choose parts or import a character first.")
-        blender, folder, style = self.app.blender(), self.app.store.place(), self.app.store.project.get("style", DEFAULT_STYLE)
+        self.page.draw([self.id])
 
-        setting = self.app.store.project.get("setting")
+    def listen(self):
+        """A sample is made once and kept, so listening again costs nothing."""
+        self.direct_voice()
+        store = self.app.store
+        project, folder = store.project, store.place()
+        line = next((l for l in project["lines"] if l["who"] == self.id), None)
+        if not line:
+            return self.app.fail("There is no line for this character to speak yet.")
+        take = chosen_take(line)
+        if take and take.get("model") == self.app.voice.name and (folder / take["file"]).is_file():
+            return self.page.play(folder / take["file"])
 
-        def task(tell):
-            target.parent.mkdir(exist_ok=True)
-            # Next to project.json, because an imported file is named relative to this folder.
-            order = folder / f"{self.id}.character.json"
-            write_json(order, {**{k: character[k] for k in ("id", "name", "source")}, "style": style, "setting": setting})
-            try:
-                blender.run("--character", order, target)
-            finally:
-                order.unlink(missing_ok=True)
+        def done(take):
+            if store.add_take(line["id"], take):
+                self.page.play(folder / take["file"])
+                self.app.refresh()
 
-        self.app.run("Blender is drawing the character", task, lambda _: self.app.refresh(), stop=blender.stop)
+        self.app.run("Casting and recording the first line", lambda tell: make_take(self.app.sarvam(), folder, project, line["id"]), done)
 
     def fill(self):
         character = self.character
@@ -199,7 +221,8 @@ class Card(Panel):
         self.missing.setText("You can go on. The app has no parts for this, so it is left out: " + "; ".join(m["asked"] + (f" (nearest: {m['nearest']})" if m["nearest"].lower() not in ("", "nothing", "none") else "") for m in lost) if lost else "")
         self.missing.setVisible(bool(lost))
         self.imported.setVisible(source.get("type") == "vrm")
-        self.maker.setVisible(source.get("type") != "vrm")
+        for part in (self.by_hand, self.maker):
+            part.setVisible(source.get("type") == "maker")
         if source.get("type") == "vrm":
             self.imported.setText(f"Imported: {source.get('name') or source['file']}. Generating a new design replaces it.\n" + "\n".join(f"{k}: {v}" for k, v in source.get("licence", [])))
         parts = {**default_parts(), **source.get("parts", {})}
@@ -213,20 +236,28 @@ class Card(Panel):
             widget.setText(parts[name])
             dark = QColor(parts[name]).lightnessF() < 0.55
             widget.setStyleSheet(f"background: {parts[name]}; color: {'white' if dark else 'black'};")
-        path = self.picture_path()
-        if path and path.exists():
-            self.picture.setPixmap(QPixmap(str(path)).scaledToHeight(220, Qt.TransformationMode.SmoothTransformation))
-        else:
-            self.picture.setPixmap(QPixmap())
-            self.picture.setText("No picture of this version yet" if RENDER_SCRIPT.is_file() else "Pictures come from the renderer, which is not in this copy yet")
-        self.choose.setEnabled(not self.app.worker.busy)
+        path, busy = self.picture_path(), self.app.worker.busy
+        shown = path if path and path.exists() else self.older_picture()
+        voice = "Cast" if cast_now else "Auto cast"
+        self.picture.put(shown, character["name"], ", ".join(filter(None, (LANGUAGES[spoken], voice))), colour_of(self.app.store.project, self.id),
+                         "No picture yet" if path else "No look yet" if character.get("description") else "Describe the character below")
+        self.redraw.setText("Show the new look" if shown else "Draw a picture")
+        self.redraw_row.setVisible(path is not None and shown != path)
+        for one in (self.choose, self.redraw, self.try_voice):
+            one.setEnabled(not busy)
+
+    def older_picture(self):
+        """The last picture stays until the new one is drawn."""
+        folder = self.app.store.folder
+        found = list((folder / "characters").glob(f"{self.id}-*.png")) if folder and self.character.get("source") else []
+        return max(found, key=lambda p: p.stat().st_mtime, default=None)
 
 
 class CharactersPage(Page):
     def __init__(self, app):
         super().__init__(app, "Characters")
         self.missing, self.cards = {}, {}
-        self.empty = label("Write a script first, or open a sample from the File menu.", "soft")
+        self.empty = label("The characters come from the script. Write one on the Idea screen first, or open a sample from the File menu.", "soft")
         self.outer.addWidget(self.empty)
         area, column = self.scrolling()
         self.outer.addWidget(area)
@@ -234,6 +265,56 @@ class CharactersPage(Page):
         self.holder.setSpacing(14)
         column.addLayout(self.holder)
         column.addStretch(1)
+        self.player, self.output = QMediaPlayer(self), QAudioOutput(self)
+        self.player.setAudioOutput(self.output)
+
+    def play(self, sample):
+        self.player.setSource(QUrl())
+        self.player.setSource(QUrl.fromLocalFile(str(sample)))
+        self.player.play()
+
+    def make_all(self):
+        """Every character without a look gets one from its description, and then a picture."""
+        store = self.app.store
+        todo = without_look(store.project)
+        empty = next((c for c in todo if not c.get("description", "").strip()), None)
+        if empty:
+            return self.app.fail(f"Describe {empty['name']} first.")
+
+        def made(character_id, answer):
+            self.missing[character_id] = answer["not_available"]
+            store.change_character(character_id, source={"type": "maker", "parts": answer["parts"]})
+            self.app.refresh()
+
+        def work(tell):
+            sarvam = self.app.sarvam()
+            for character in todo:
+                tell(self.app.progress, f"Sarvam 105B is choosing the look of {character['name']}")
+                tell(lambda pair: made(*pair), (character["id"], director.choose_parts(sarvam, character["description"])))
+
+        self.app.run("Sarvam 105B is choosing the look", work, lambda _: (self.app.refresh(), self.draw([c["id"] for c in todo])))
+
+    def draw(self, ids):
+        """One picture for each of these characters. Without Blender the bar at the bottom says so."""
+        if not self.app.has_blender():
+            return
+        blender, folder, project = self.app.blender(), self.app.store.place(), self.app.store.project
+        style = project.get("style", DEFAULT_STYLE)
+        todo = [(c, self.cards[c["id"]].picture_path()) for c in project["characters"] if c["id"] in ids and c.get("source")]
+
+        def task(tell):
+            for character, target in todo:
+                tell(self.app.progress, f"Blender is drawing {character['name']}")
+                target.parent.mkdir(exist_ok=True)
+                # Next to project.json, because an imported file is named relative to this folder.
+                order = folder / f"{character['id']}.character.json"
+                write_json(order, {**{k: character[k] for k in ("id", "name", "source")}, "style": style, "setting": project.get("setting")})
+                try:
+                    blender.run("--character", order, target)
+                finally:
+                    order.unlink(missing_ok=True)
+
+        self.app.run("Blender is drawing the characters", task, lambda _: self.app.refresh(), stop=blender.stop)
 
     def refresh(self):
         ids = [c["id"] for c in self.app.store.project["characters"]]

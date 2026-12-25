@@ -165,6 +165,11 @@ def _fit(shots, max_seconds):
     return shots
 
 
+def _one_person(description):
+    """105B sometimes adds the other character to a description. Only the first person is meant."""
+    return re.split(r"(?<=[.;,]) +(?=An? (?:old |young )?(?:man|woman|boy|girl)\b)", description.strip())[0].rstrip(" ;,")
+
+
 def write_script(sarvam, idea, max_seconds=30.0, languages=("hi-IN", "mr-IN")):
     """Story in English, then the words in one language at a time, then the shots.
 
@@ -176,7 +181,7 @@ def write_script(sarvam, idea, max_seconds=30.0, languages=("hi-IN", "mr-IN")):
         characters, lines = [], []
         for person, language in zip(answer["characters"], languages, strict=True):
             characters.append({"id": _name_id(person["name"], [c["id"] for c in characters]), "name": person["name"].strip(),
-                               "language": language, "description": person["description"], "voice_brief": person.get("voice_brief", "")})
+                               "language": language, "description": _one_person(person["description"]), "voice_brief": person.get("voice_brief", "")})
         for number, line in enumerate(answer["lines"], 1):
             lines.append({"id": f"line_{number:02}", "who": characters[int(line["who"]) - 1]["id"], "direction": line["direction"],
                           "sound": line["sound"], "text": line["meaning"], "meaning": line["meaning"]})

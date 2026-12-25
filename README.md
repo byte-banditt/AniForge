@@ -30,12 +30,18 @@ Then open **Settings** in the app, save your API key and check that Blender was 
 
 ## Use
 
-1. **Idea.** Describe the genre, cast and setting. Sarvam writes the script, designs the characters and lays out a location. **Redesign location** changes the set while keeping the dialogue, performances and cast.
-2. **Characters.** Use **Generate a new design** to reinterpret the description. The saved design drives the mesh in every shot. Adjust proportions or give voice direction in words. The director casts a supported speaker on demand and sets a pitch and pace for the role. Or import a `.vrm` file whose licence allows it.
-3. **Shots.** Change words, direction, camera, moves and effects. You can also ask for a change, such as "make this shot angrier". You see it before it is applied.
-4. **Export.** Render a fast preview, then the final 1080p video.
+The bar at the bottom always says what comes next. Its burning yellow button does it, whatever screen is open. So you can press only that button from an idea to a finished preview, and use the four screens to change things.
 
-**File > Open The Last Gate** opens our own film as an example. Your projects are saved in `AniForge` in your home folder.
+1. **Idea.** Describe the genre, cast and place. The director designs the cast and stages a scene. Use **Redesign location** to change the set while keeping the cast and script.
+2. **Characters.** Make a character from its description, then change it by hand. Or import a `.vrm` file whose licence allows it. Use **Voice direction** to describe delivery. **Listen** casts the role and records its first line.
+3. **Shots.** Change words, direction, camera, moves and effects. You can also ask for a change, such as "make this shot angrier". You see it before it is applied.
+4. **Export.** Render a fast preview, then the final 1080p video. You see the pictures while Blender draws them. Watch the film here and save it where you want.
+
+Shots and Export show the film as a strip: pictures, voices and moves, each as long as it lasts. Click a shot to choose it, or use the arrow keys. Drag the end of a shot to change its length. The **Length** field does the same.
+
+If your system is set to show less motion, the app does not move by itself.
+
+**File > Open The Last Gate** opens our own film as an example. **File > Open recent** lists your films. They are saved automatically in `AniForge` in your home folder.
 
 ## Sarvam models
 

@@ -11,7 +11,7 @@ from pathlib import Path
 from ..config import write_json
 from ..shared import formats
 from ..shared.formats import COLOUR, FPS, SAFE_FILE, is_id, is_number
-from ..shared.job import build_job
+from ..shared.job import build_job, digest
 from ..voice.takes import MAX_TAKES, casting_key, said
 
 HOME = Path.home() / "AniForge"
@@ -89,9 +89,21 @@ def _read(folder):
     return project
 
 
+def recent(home=None, most=6):
+    """The user's projects, the latest first, as (title, folder). A damaged one is left out."""
+    found = []
+    for file in (home or HOME).glob("*/project.json"):
+        try:
+            found.append((file.stat().st_mtime, json.loads(file.read_text(encoding="utf-8"))["title"], file.parent))
+        except (OSError, ValueError, KeyError, TypeError, RecursionError):
+            continue
+    return [(str(title), folder) for _, title, folder in sorted(found, key=lambda item: item[0], reverse=True)[:most]]
+
+
 class Store:
-    def __init__(self, folder=None):
-        self.folder = Path(folder) if folder else None
+    def __init__(self, folder=None, home=None):
+        """A new project gets its folder in `home` when there is something to save."""
+        self.folder, self.home = Path(folder) if folder else None, home
         self.project = _read(self.folder) if folder else formats.new_project(seed=uuid.uuid4().int % 2**31)
         self._undo, self._redo = [], []
 
@@ -105,7 +117,7 @@ class Store:
     def place(self, home=None):
         """The project folder. A new project gets one with its first change."""
         if self.folder is None:
-            self.folder = _free_folder(home or HOME, self.project["title"])
+            self.folder = _free_folder(home or self.home or HOME, self.project["title"])
             self.folder.mkdir(parents=True)
         return self.folder
 
@@ -162,8 +174,10 @@ class Store:
     # --- changes ---
 
     def change_shot(self, shot_id, **values):
+        """A film that the user makes longer by hand may be longer than the script was allowed to be."""
         shots = [{**s, **values} if s["id"] == shot_id else s for s in self.project["shots"]]
-        return self.apply({**self.project, "shots": shots})
+        total = round(sum(s["seconds"] for s in shots), 4)
+        return self.apply({**self.project, "shots": shots, "max_seconds": max(self.project["max_seconds"], total) if "seconds" in values else self.project["max_seconds"]})
 
     def change_character(self, character_id, **values):
         people = [{**c, **values} if c["id"] == character_id else c for c in self.project["characters"]]
@@ -224,11 +238,59 @@ class Store:
         done = lambda s: (out / f"{s['id']}-{s['key'][:10]}.png" if job["mode"] == "still" else out / f"{s['id']}-{s['key'][:10]}" / "done.json").exists()
         return {s["id"] for s in job["shots"] if done(s)}
 
-    def still(self, shot_id):
-        """The newest still of a shot, or None. It may show an older version of the shot."""
-        folder = self.folder and self.folder / "render/out/still"
-        pictures = sorted(folder.glob(f"{shot_id}-*.png"), key=lambda p: p.stat().st_mtime) if folder and folder.is_dir() else []
-        return pictures[-1] if pictures else None
+    # What was drawn from which version of the project, so that the app can tell when a picture or the film is old.
+
+    def _marks(self):
+        try:
+            marks = json.loads((self.folder / "render/made.json").read_text(encoding="utf-8"))
+            return {"film": dict(marks["film"]), "shots": {shot: {"mark": str(m["mark"]), "file": str(m["file"])} for shot, m in marks.get("shots", {}).items()}}
+        except (OSError, ValueError, KeyError, TypeError, AttributeError):
+            return {"film": {}, "shots": {}}
+
+    @staticmethod
+    def _mark(project, shot_id=None):
+        """A short name for everything that changes the film, or one shot of it."""
+        shots = [s for s in project["shots"] if shot_id in (None, s["id"])]
+        lines = [l for l in project["lines"] if shot_id is None or any(s.get("line") == l["id"] for s in shots)]
+        return digest([project["title"] if shot_id is None else "", project.get("style", formats.DEFAULT_STYLE), project["seed"], shots, lines,
+                       [[c["id"], c["name"], c.get("source")] for c in project["characters"]], *([project["setting"]] if "setting" in project else [])])[:16]
+
+    def remember_made(self, project, job):
+        """`project` is what Blender was given. The user may have gone on changing it since then."""
+        marks, out = self._marks(), f"{job['output']}/{job['mode']}"
+        for shot in job["shots"]:
+            place = f"{out}/{shot['id']}-{shot['key'][:10]}"
+            marks["shots"][shot["id"]] = {"mark": self._mark(project, shot["id"]), "file": f"{place}.png" if job["mode"] == "still" else f"{place}/{shot['frames'] // 2 + 1:04}.png"}
+        if job["mode"] != "still":
+            marks["film"][job["mode"]] = self._mark(project)
+        write_json(self.job_folder / "made.json", marks)
+
+    def film(self):
+        """The newest finished film, also from an earlier day, or None."""
+        films = [self.folder / "render/out" / mode / "film.mp4" for mode in ("preview", "final")] if self.folder else []
+        return max((f for f in films if f.is_file()), key=lambda f: f.stat().st_mtime, default=None)
+
+    def film_is_current(self):
+        film = self.film()
+        return film is not None and self._marks()["film"].get(film.parent.name) == self._mark(self.project)
+
+    def picture(self, shot_id):
+        """(the last picture that was drawn of a shot or None, it shows the shot as it is now). The film counts too: its middle picture is taken."""
+        render = self.folder / "render" if self.folder else None
+        made = self._marks()["shots"].get(shot_id) if render else None
+        if made and (render / made["file"]).is_file() and (render / made["file"]).resolve().is_relative_to(render.resolve()):
+            return render / made["file"], made["mark"] == self._mark(self.project, shot_id)
+        if not render:
+            return None, False
+        films = [frames[len(frames) // 2] for frames in (sorted(f.glob("*.png")) for f in render.glob(f"out/*/{shot_id}-*/")) if frames]
+        return max([*render.glob(f"out/still/{shot_id}-*.png"), *films], key=lambda p: p.stat().st_mtime, default=None), self.film_is_current()
+
+
+def poster(folder):
+    """A picture for a film in a list, or None."""
+    folder = Path(folder)
+    found = [*folder.glob("render/out/still/*.png"), *folder.glob("render/out/*/*/0024.png"), *folder.glob("characters/*.png")]
+    return found[0] if found else None
 
 
 def _free_folder(home, title):

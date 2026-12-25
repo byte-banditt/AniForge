@@ -1,21 +1,24 @@
 """Screen 1: speak or type an idea. Sarvam 105B writes the script and the shots."""
 
-from PySide6.QtWidgets import QMessageBox, QProgressBar, QSpinBox
+from PySide6.QtCore import QSize, Qt
+from PySide6.QtWidgets import QGridLayout, QHBoxLayout, QLineEdit, QMessageBox, QProgressBar, QSpinBox, QVBoxLayout, QWidget
 
 from .. import config
 from ..sarvam import director
 from ..shared.formats import CATALOGUE, DEFAULT_STYLE
 from .recorder import MAX_SECONDS, Recorder
+from .scene import ART, Hero, PictureCard, PictureChoice
+from .store import Store, poster
 from .ui import Page, Panel, TextBox, button, choose, combo, form, label, offer, row
 
 
 class SpeakButton:
     """Record, then let Saaras write the words down. Used wherever the user can speak instead of type."""
 
-    def __init__(self, app, use_text, text="Record"):
+    def __init__(self, app, use_text, text="Record", icon=None):
         self.app, self.use_text, self.text = app, use_text, text
         self.recorder = Recorder(app)
-        self.button = button(text, self.press)
+        self.button = button(text, self.press, icon=icon)
         self.meter = QProgressBar()
         self.meter.setTextVisible(False)
         self.meter.setAccessibleName("Loudness of the recording")
@@ -53,14 +56,32 @@ class SpeakButton:
 
 class IdeaPage(Page):
     def __init__(self, app):
-        super().__init__(app, "Idea")
-        area, column = self.scrolling()
+        super().__init__(app, None)
+        self.outer.setContentsMargins(0, 0, 0, 0)
+        area, page = self.scrolling()
+        page.setContentsMargins(0, 0, 0, 24)
         self.outer.addWidget(area)
 
-        self.text = TextBox(150, "A night guard at an old fort hears her lost brother return as an enemy...")
+        self.hero = Hero()
+        self.headline = label("", "hero")
+        self.help = label("Any Indian language, or English. Say the look too, for example soft pastel, dark 90s or black-and-white manga.")
+        self.text = TextBox(92, "A night guard at an old fort hears her lost brother return as an enemy...")
         self.text.setAccessibleName("Your idea")
         self.text.left.connect(self.keep)
-        self.speak = SpeakButton(app, self.heard)
+        self.speak = SpeakButton(app, self.heard, icon="mic")
+        front = QVBoxLayout(self.hero)
+        front.setContentsMargins(28, 22, 28, 18)
+        front.setSpacing(10)
+        front.addStretch(1)
+        for widget in (self.headline, self.help, self.text, row(self.speak.button, self.speak.meter)):
+            front.addWidget(widget)
+        page.addWidget(self.hero)
+
+        column = QVBoxLayout()
+        column.setContentsMargins(28, 4, 18, 0)
+        column.setSpacing(16)
+        page.addLayout(column)
+
         self.first, self.second = combo([]), combo([])
         self.offer_languages()
         choose(self.first, "hi-IN")
@@ -69,30 +90,48 @@ class IdeaPage(Page):
         self.length.setRange(15, 60)
         self.length.setValue(30)
         self.length.setSuffix(" seconds")
-        self.style = combo([(name, style["label"]) for name, style in CATALOGUE["styles"].items()], self.restyle)
-        self.write = button("Write script and design cast", self.start, main=True)
+        self.style = PictureChoice([(name, style["label"], ART / f"{name}.jpg") for name, style in CATALOGUE["styles"].items()])
+        self.style.picked.connect(self.restyle)
+        self.write = button("Write a new script", self.start, tip="Replaces the lines and shots of this project")
+        column.addWidget(label("Look", "heading"))
+        column.addWidget(self.style)
+        fields = QHBoxLayout()
+        fields.setSpacing(16)
+        for text, field in (("First character speaks", self.first), ("Second character speaks", self.second), ("Film length, at most", self.length)):
+            name, pair = label(text, "soft", wrap=False), QVBoxLayout()
+            name.setBuddy(field)
+            pair.setSpacing(5)
+            pair.addWidget(name)
+            pair.addWidget(field)
+            fields.addLayout(pair, 1)
+        fields.addWidget(self.write, 0, Qt.AlignmentFlag.AlignBottom)
+        column.addLayout(fields)
 
-        idea = Panel("Describe the scene")
-        idea.add(label("Speak in any Indian language or in English, or type. You can correct the text before going on. "
-                       "Say the anime style too, for example soft pastel, dark 90s or black-and-white manga.", "soft"),
-                 row(self.speak.button, self.speak.meter), self.text)
-        fields = form()
-        fields.addRow("First character speaks", self.first)
-        fields.addRow("Second character speaks", self.second)
-        fields.addRow("Film length, at most", self.length)
-        fields.addRow("Anime style", self.style)
-        idea.box.addLayout(fields)
-        idea.add(row(self.write))
-        column.addWidget(idea)
+        self.others = QWidget()
+        films = QVBoxLayout(self.others)
+        films.setContentsMargins(0, 0, 0, 0)
+        films.setSpacing(10)
+        self.projects = QWidget()
+        films.addWidget(label("Open a film", "heading"))
+        films.addWidget(self.projects)
+        self.shown = self.spoken = None
 
-        self.script = Panel()
-        self.title, self.lines = label("", "heading"), label()
+        self.script = Panel("Script")
+        self.title = QLineEdit()
+        self.title.editingFinished.connect(self.rename)
+        name = form()
+        name.addRow("Title", self.title)
+        self.script.box.addLayout(name)
         self.location = TextBox(68, "Describe a new place, light and landmarks. Keep the cast and script.")
         self.location.setAccessibleName("Location direction")
         self.location_store = None
         self.redesign = button("Redesign location", self.rebuild_location)
-        self.script.add(self.title, self.location, row(self.redesign), self.lines, row(button("Go to characters", lambda: app.show_page("Characters"))))
+        self.place_name = label("", "strong")
+        self.script.add(self.place_name, self.location, row(self.redesign))
+        self.lines = QWidget()
+        self.script.add(self.lines, label("You can change every line on the Shots screen.", "soft"))
         column.addWidget(self.script)
+        column.addWidget(self.others)
         column.addStretch(1)
 
     def rebuild_location(self):
@@ -113,7 +152,13 @@ class IdeaPage(Page):
         offer(self.second, [("", "No second character"), *self.app.languages()])
 
     def restyle(self):
-        self.app.store.apply({**self.app.store.project, "style": self.style.currentData()})
+        self.app.store.apply({**self.app.store.project, "style": self.style.value()})
+        self.app.refresh()
+
+    def rename(self):
+        title = self.title.text().strip()
+        if title and title != self.app.store.project["title"]:
+            self.app.store.apply({**self.app.store.project, "title": title})
         self.app.refresh()
 
     def heard(self, text):
@@ -129,7 +174,8 @@ class IdeaPage(Page):
     def start(self):
         idea = self.text.toPlainText().strip()
         if not idea:
-            return self.app.fail("Describe the scene first.")
+            self.text.setFocus()
+            return self.app.say("Describe the scene first: who is there, and what happens?")
         self.keep()
         if self.app.store.project["shots"] and QMessageBox.question(
                 self, "Replace the script?", "A new script replaces the generated cast, location, lines and shots. Imported characters with matching names stay. You can undo it.") != QMessageBox.StandardButton.Yes:
@@ -179,14 +225,73 @@ class IdeaPage(Page):
             self.location.show_text("")
             self.location_store = self.app.store
         project = self.app.store.project
+        spoken = [c["language"] for c in project["characters"]]
+        if spoken and spoken != self.spoken:  # as in the open film, until the user chooses something else for a new script
+            choose(self.first, spoken[0])
+            choose(self.second, spoken[1] if len(spoken) > 1 else "")
+        elif self.spoken and not spoken:
+            choose(self.first, "hi-IN")
+            choose(self.second, "mr-IN")
+        self.spoken = spoken
         if not self.text.hasFocus():
             self.text.show_text(project["idea"])
-        choose(self.style, project.get("style", DEFAULT_STYLE))
+        self.style.choose(project.get("style", DEFAULT_STYLE))
         names = {c["id"]: c["name"] for c in project["characters"]}
-        self.script.setVisible(bool(project["lines"]))
-        place = project.get("setting", {}).get("name")
-        self.title.setText(project["title"] + (f"  ·  {place}" if place else ""))
-        self.lines.setText("\n\n".join(
-            f"{names.get(l['who'], l['who'])}, {CATALOGUE['directions'].get(l['direction'], {}).get('label', '?').lower()}:  {l['text']}\n{l['meaning']}" for l in project["lines"]))
-        self.write.setEnabled(not self.app.worker.busy)
         self.redesign.setEnabled(not self.app.worker.busy)
+        self.place_name.setText(project.get("setting", {}).get("name", ""))
+        written = bool(project["shots"])
+        self.headline.setTextFormat(Qt.TextFormat.PlainText if written else Qt.TextFormat.RichText)  # a title may come from a model or a file
+        self.headline.setText(project["title"] if written else '<p style="line-height: 78%">Speak a scene.<br>Watch it become anime.</p>')
+        self.help.setVisible(not written)
+        self.hero.setFixedHeight(300 if written else 380)
+        self.hero.feature(next((picture for picture in (self.app.store.picture(s["id"])[0] for s in project["shots"]) if picture), None))
+        self.script.setVisible(written)
+        if not self.title.hasFocus():
+            self.title.setText(project["title"])
+        self.lines = self._replaced(self.script, self.lines, [
+            (names.get(l["who"], l["who"]), CATALOGUE["directions"].get(l["direction"], {}).get("label", "?"), l["text"], l["meaning"]) for l in project["lines"]])
+        self.write.setVisible(bool(project["shots"]))
+        self.write.setEnabled(not self.app.worker.busy)
+        self.show_projects(new=not project["shots"] and not project["idea"])
+
+    @staticmethod
+    def _replaced(panel, old, lines):
+        """The script as a table: who speaks and how, and the words above their meaning."""
+        table = QWidget()
+        grid = QGridLayout(table)
+        grid.setContentsMargins(0, 4, 0, 4)
+        grid.setHorizontalSpacing(18)
+        grid.setVerticalSpacing(2)
+        grid.setColumnStretch(1, 1)
+        for number, (who, direction, text, meaning) in enumerate(lines):
+            for part, (left, right) in enumerate(((label(who, "strong"), label(text, "strong")), (label(direction, "soft"), label(meaning, "soft")))):
+                grid.addWidget(left, number * 3 + part, 0, Qt.AlignmentFlag.AlignTop)
+                grid.addWidget(right, number * 3 + part, 1)
+            grid.setRowMinimumHeight(number * 3 + 2, 8)
+        panel.box.replaceWidget(old, table)
+        old.hide()
+        old.deleteLater()
+        return table
+
+    def show_projects(self, new):
+        """Only while the project is empty: a way back to the films that are there already, and an example."""
+        found = self.app.recent() if new else []
+        self.others.setVisible(new)
+        if new and found != self.shown:
+            self.shown, holder = found, QWidget()
+            grid = QGridLayout(holder)
+            grid.setContentsMargins(0, 0, 0, 0)
+            grid.setSpacing(8)
+            films = [(title, lambda folder=folder: self.app.open_store(lambda: Store(folder)), str(folder), poster(folder)) for title, folder in found]
+            example = ("Example: The Last Gate", self.app.open_example, "Our own film, as a copy. Works without an API key", ART / "gate.jpg")
+            for number, (title, start, tip, picture) in enumerate([example, *films]):
+                film = PictureCard(picture, title, QSize(220, 112))
+                film.setToolTip(tip)
+                film.clicked.connect(lambda _, start=start: start())
+                grid.addWidget(film, number // 4, number % 4)
+            for column in range(4):
+                grid.setColumnStretch(column, 1)
+            self.others.layout().replaceWidget(self.projects, holder)
+            self.projects.hide()
+            self.projects.deleteLater()
+            self.projects = holder

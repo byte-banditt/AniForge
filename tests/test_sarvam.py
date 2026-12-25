@@ -342,3 +342,13 @@ def test_account_billed_preview_with_directed_speech(make, tmp_path, monkeypatch
     with pytest.raises(ValueError):
         client.speak("x" * 499, "hi-IN", "voice_1", "happy", path=tmp_path / "x.wav")
     assert len(client._sdk.sent) == 1
+
+
+@pytest.mark.parametrize("given, kept", [
+    ("A man, 45, silver hair, a white kurta. A man, 40, black hair, a blue shirt.", "A man, 45, silver hair, a white kurta."),
+    ("A girl, 16, brown hair; A boy, 15, short hair", "A girl, 16, brown hair"),
+    ("A woman, 30, with a scarf. A scar over one eye.", "A woman, 30, with a scarf. A scar over one eye."),
+    ("A boy, 12, who carries a man's sword.", "A boy, 12, who carries a man's sword."),
+])
+def test_a_description_is_about_one_person(given, kept):
+    assert director._one_person(given) == kept

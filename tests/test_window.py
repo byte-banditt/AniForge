@@ -9,11 +9,14 @@ import time
 import pytest
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
-from PySide6.QtWidgets import QApplication, QMessageBox  # noqa: E402
+from PySide6.QtCore import QPoint, Qt  # noqa: E402
+from PySide6.QtTest import QTest  # noqa: E402
+from PySide6.QtWidgets import QApplication, QMessageBox, QScrollArea  # noqa: E402
 
 from aniforge import config  # noqa: E402
 from aniforge.app import blender as launcher  # noqa: E402
 from aniforge.app import recorder  # noqa: E402
+from aniforge.app.scene import ART  # noqa: E402
 from aniforge.app.store import Store  # noqa: E402
 from aniforge.app.ui import choose  # noqa: E402
 from aniforge.app.window import SAMPLES, Window  # noqa: E402
@@ -57,6 +60,7 @@ def window(qt, tmp_path, monkeypatch):
     made.failures = []
     monkeypatch.setattr(made, "fail", lambda error: made.failures.append(str(error)))
     made._sarvam = FakeSarvam()
+    config.save_settings(blender=str(tmp_path / "no blender"))  # only one test draws for real
     made.show()
     yield made
     made.close()
@@ -83,7 +87,7 @@ def test_every_screen_opens_with_and_without_a_project(qt, window):
         for name in window.pages:
             window.show_page(name)
             qt.processEvents()
-        window.open_store(Store)
+        window.new_project()
     assert window.failures == [] and window.store.folder is None  # looking around creates no files
 
 
@@ -166,9 +170,8 @@ def test_idea_to_script(qt, window, monkeypatch):
     wait(qt, window)
     assert window.store.project["title"] == "The Last Gate" and window.store.problems() == [] and "एक लड़ाई" in window.store.project["idea"]
     assert window.store.project["characters"][0]["source"]  # Tara keeps the look she already had
-    assert window.store.project["style"] == "retro" and page.style.currentText() == "Dark 90s"
-    page.style.setCurrentIndex(page.style.findData("pastel"))
-    page.restyle()
+    assert window.store.project["style"] == "retro" and page.style.value() == "retro"
+    page.style.cards["pastel"].click()
     assert window.store.project["style"] == "pastel" and window.store.problems() == []
 
     def fails(*a):
@@ -205,8 +208,13 @@ for shot in job["shots"]:
     monkeypatch.setattr(launcher.Blender.__init__, "__defaults__", (fake,))
     page.render_film("preview")
     wait(qt, window)
-    assert window.failures == [] and page.film.is_file() and page.bar.value() == page.bar.maximum() == 204
-    assert window.message.text() == ""  # not "Rendering shot 3 of 3" for ever
+    assert window.failures == [] and page.film.is_file() and window.store.film_is_current()
+    assert window.message.text() == "" and not window.bar.isVisible()  # not "Rendering shot 3 of 3" for ever
+    assert window.next_step().name == "watch" and not page.watch.isHidden() and page.old.isHidden()
+    assert Store(window.store.folder).film_is_current()  # also after the app was closed
+    window.store.apply({**window.store.project, "style": "manga"})
+    window.refresh()
+    assert window.next_step().name == "preview" and not page.old.isHidden()
 
 
 def test_without_the_renderer_the_reason_is_shown(qt, window, monkeypatch, tmp_path):
@@ -222,11 +230,13 @@ def test_without_the_renderer_the_reason_is_shown(qt, window, monkeypatch, tmp_p
 @pytest.mark.blender
 @pytest.mark.skipif(not os.path.isfile(config.settings()["blender"]), reason="Blender is not installed")
 def test_the_real_renderer_from_the_real_window(qt, window, monkeypatch):
+    config.save_settings(blender=config.DEFAULT_BLENDER.get(sys.platform, "blender"))
     opened = []
     monkeypatch.setattr("aniforge.app.export.QDesktopServices.openUrl", lambda url: opened.append(url.toLocalFile()))
     page = shots(window, "shot_08")
     page.stills(["shot_08"])
     wait(qt, window, 40)
+    assert not page.stage.picture.isNull() and page.stage.text == "" and window.store.picture("shot_08")[1] and page.draw_one.isHidden()
     window.show_page("Characters")
     card = window.pages["Characters"].cards["tara"]
     card.draw()
@@ -343,3 +353,186 @@ def test_switch_to_direct_account_billing_then_enter_a_rate(qt, window):
     choose(page.voice, "flash")
     page.pick_voice()
     assert isinstance(window.voice, Flash)
+
+
+def test_the_red_button_leads_from_an_idea_to_the_voices(qt, window, monkeypatch):
+    film = json.loads((SAMPLES / "last_gate/project.json").read_text(encoding="utf-8"))
+    parts = film["characters"][0]["source"]["parts"]
+    script = {"title": film["title"], "shots": film["shots"], "lines": [{**line, "take": None, "takes": []} for line in film["lines"]],
+              "characters": [{**c, "description": "A guard", "source": None} for c in film["characters"]]}
+    monkeypatch.setattr(director, "write_script", lambda *a: script)
+    monkeypatch.setattr(director, "choose_parts", lambda *a: {"parts": parts, "not_available": []})
+    window.new_project()
+    window.do_next()
+    assert "Describe the scene" in window.message.text() and not window.worker.busy  # nothing written yet
+    window.pages["Idea"].text.show_text("A guard and her teacher")
+    window.pages["Idea"].length.setValue(60)
+    seen = []
+    for _ in range(4):
+        seen.append(window.next_step().name)
+        assert window.next_button.isVisible() or seen[-1] == "settings"
+        if seen[-1] == "settings":
+            break
+        window.next_button.click()
+        wait(qt, window)
+    assert window.store.problems() == []
+    assert seen == ["script", "voices", "settings"] and window.failures == []  # Blender is missing here
+    assert window.next_step().text.startswith("Blender") and window.store.lines_without_voice() == []
+    assert window.store.folder.parent == window.home  # not the folder with the real films of this computer
+
+
+def test_a_shot_that_is_too_short_is_said_in_words_and_fixed_by_the_button(qt, window):
+    page = shots(window, "shot_05")
+    page.seconds.setValue(1)
+    page.list.setCurrentRow(0)
+    window.show_page("Export")
+    step = window.next_step()
+    assert step.text.startswith("Shot 2 is too short for the line of Tara: it needs") and "shot_" not in window.pages["Export"].blocked.text()
+    window.next_button.click()
+    assert window.store.problems() == [] and page.selected == "shot_05" and window.stack.currentWidget() is page
+
+
+def test_a_character_without_a_look_stops_the_video_with_a_reason(qt, window):
+    window.store.change_character("tara", source=None)
+    window.show_page("Export")
+    page = window.pages["Export"]
+    assert not page.preview.isEnabled() and "Tara has no look yet." in page.blocked.text() and window.next_step().name == "characters"
+
+
+def test_a_voice_can_be_heard_and_is_made_once(qt, window):
+    window.show_page("Characters")
+    page, played = window.pages["Characters"], []
+    page.play = played.append
+    for _ in range(2):
+        page.cards["tara"].listen()
+        wait(qt, window)
+    assert len(played) == 2 and played[0] == played[1] and played[0].is_file() and window.failures == []
+
+
+def test_the_idea_of_one_film_never_lands_in_another(qt, window, tmp_path):
+    films = []
+    for idea in ("a storm", "a wedding"):
+        store = Store.copy_of(SAMPLES / "sample_project", tmp_path / "home")
+        store.apply({**store.project, "idea": idea})
+        films.append(store.folder)
+    window.open_store(lambda: Store(films[0]))
+    window.show_page("Idea")
+    window.show_page("Export")
+    window.open_store(lambda: Store(films[1]))  # from another screen, so the Idea screen still shows the first film
+    window.close()
+    assert [Store(folder).project["idea"] for folder in films] == ["a storm", "a wedding"]
+    window.show_page("Idea")
+    page = window.pages["Idea"]
+    page.text.setFocus()
+    page.text.setPlainText("a wedding in the rain")
+    window.open_store(lambda: Store(films[0]))  # while the user is still typing
+    assert page.text.toPlainText() == "a storm" and [Store(folder).project["idea"] for folder in films] == ["a storm", "a wedding in the rain"]
+
+
+def test_recent_films_and_the_title(qt, window, tmp_path):
+    first = window.store.folder
+    window.show_page("Idea")
+    page = window.pages["Idea"]
+    page.title.setText("Two Friends")
+    page.rename()
+    (tmp_path / "home/broken").mkdir()
+    (tmp_path / "home/broken/project.json").write_text("{")
+    window.new_project()
+    assert window.recent() == [("Two Friends", first)] and not page.others.isHidden()
+    window.fill_recent()
+    window.recent_menu.actions()[0].trigger()
+    assert window.store.folder == first and page.others.isHidden()
+
+
+def test_nothing_is_cut_off_in_the_smallest_window(qt, window):
+    window.resize(window.minimumSize())
+    for name, page in window.pages.items():
+        window.show_page(name)
+        for row in range(page.list.count() if name == "Shots" else 1):
+            if name == "Shots":
+                page.list.setCurrentRow(row)
+            qt.processEvents()
+            for area in page.findChildren(QScrollArea):
+                assert area.widget().minimumSizeHint().width() <= area.viewport().width(), (name, row)
+
+
+def test_the_film_strip_does_what_the_fields_do(qt, window):
+    window.open_example()
+    page = shots(window, "shot_01")
+    strip, shown = page.list, window.store.project["shots"]
+    window.show()
+    qt.processEvents()
+    QTest.keyClick(strip, Qt.Key.Key_Right)
+    assert page.selected == "shot_02" and "Rudra" in strip.accessibleName()
+    left, wide = strip.edges()[3]
+    QTest.mouseClick(strip, Qt.MouseButton.LeftButton, pos=QPoint(round(left + wide / 2), 40))
+    assert page.selected == "shot_04"
+    end, scale = QPoint(round(left + wide), 40), wide / shown[3]["seconds"]
+    QTest.mousePress(strip, Qt.MouseButton.LeftButton, pos=end)
+    QTest.mouseMove(strip, end + QPoint(round(scale), 0))
+    QTest.mouseRelease(strip, Qt.MouseButton.LeftButton, pos=end + QPoint(round(scale), 0))
+    assert window.store.project["shots"][3]["seconds"] == pytest.approx(shown[3]["seconds"] + 1, abs=0.13) and page.seconds.value() > shown[3]["seconds"]
+    window.step(window.store.undo)
+    assert window.store.project["shots"] == shown
+    QTest.mousePress(strip, Qt.MouseButton.LeftButton, pos=end)
+    QTest.mouseMove(strip, end - QPoint(5000, 0))
+    QTest.mouseRelease(strip, Qt.MouseButton.LeftButton, pos=end - QPoint(5000, 0))
+    assert window.store.project["shots"][3]["seconds"] == formats.MIN_SHOT  # never shorter than the renderer can draw
+
+
+def test_the_film_strip_survives_a_broken_voice_and_a_missing_picture(qt, window):
+    folder = window.store.place()
+    line = next(l for l in window.store.project["lines"] if l.get("take"))
+    for take in line["takes"]:
+        (folder / take["file"]).write_bytes(b"this is not sound")
+    page = shots(window, next(s["id"] for s in window.store.project["shots"] if s.get("line") == line["id"]))
+    window.show()
+    page.refresh()
+    assert not page.list.grab().isNull() and len(page.list.clips) == len(window.store.project["shots"]) and window.failures == []
+
+
+def test_a_picture_of_a_shot_comes_from_the_newest_drawing(window):
+    store = window.store
+    store.place()
+    still = store.job_folder / "out/still/shot_03-aaaaaaaaaa.png"
+    still.parent.mkdir(parents=True)
+    still.write_bytes(b"")
+    assert store.picture("shot_03") == (still, False) and store.picture("shot_08") == (None, False)
+    frames = store.job_folder / "out/preview/shot_03-bbbbbbbbbb"
+    frames.mkdir(parents=True)
+    for number in (1, 2, 3):
+        (frames / f"{number:04}.png").write_bytes(b"")
+    store.remember_made(store.project, {"mode": "preview", "output": "out", "shots": [{"id": "shot_03", "key": "b" * 20, "frames": 3}]})
+    assert store.picture("shot_03") == (frames / "0002.png", True)
+    store.change_shot("shot_03", seconds=2.0)
+    assert store.picture("shot_03") == (frames / "0002.png", False)
+
+
+def test_nothing_moves_when_the_system_asks_for_less_motion(qt, window, monkeypatch):
+    for name in ("scene", "window"):
+        monkeypatch.setattr(f"aniforge.app.{name}.calm", lambda: True)
+    window.open_store(lambda: Store(home=window.home))
+    window.show()
+    window.next_button.timer.stop()
+    window.show_page("Characters")
+    window.show_page("Idea")
+    qt.processEvents()
+    window.next_button.flare()
+    assert window.wipe.isHidden() and not window.next_button.timer.isActive() and not window.pages["Idea"].hero.playing
+
+
+def test_a_finished_film_starts_and_a_refresh_does_not_stop_it(qt, window):
+    window.store.place()
+    film = window.store.job_folder / "out/preview/film.mp4"
+    film.parent.mkdir(parents=True)
+    film.write_bytes((ART / "trailer.mp4").read_bytes())
+    page = window.pages["Export"]
+    page.show_film("preview")
+    window.refresh()  # comes right after a render, before the film is open
+    end = time.time() + 10
+    while page.player.position() < 200 and time.time() < end:
+        qt.processEvents()
+        time.sleep(0.005)
+    assert page.stage.playing and page.player.position() >= 200 and page.strip.head > 0
+    page.play_or_pause()
+    assert not page.stage.playing and window.failures == []

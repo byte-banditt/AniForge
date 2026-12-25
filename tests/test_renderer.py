@@ -73,6 +73,7 @@ def test_a_film_has_every_frame_sound_and_length(film):
 
 
 def test_only_the_changed_shot_is_made_again_and_the_rest_stays_identical(film):
+    film.render()  # already there when the whole file runs
     job, reused, _ = film.render()
     assert reused == {"shot_03": True, "shot_08": True}
     kick, times = film.frames(job["shots"][1]), [f.stat().st_mtime_ns for f in film.frames(job["shots"][1])]
