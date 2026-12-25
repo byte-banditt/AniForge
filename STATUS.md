@@ -37,10 +37,11 @@ These are first takes with the default voices. Nobody has listened to them, and 
 | Item | Result |
 |---|---|
 | The app starts Blender, shows progress, reports the reason of a failure, stops it | Works on the Mac |
-| First renderer, `aniforge/blender/` | Works on the Mac. On Windows it made the sample job and the same scene with two real characters. The Last Gate has not run there yet, so **G2 is not done** |
-| Sample job, Windows film against Mac film | Same length, size and sound. In 51 compared pictures, one of every four, at most 0.19% of the pixels look different, half of the pictures stay under 0.02%. Pictures four frames apart differ by 5% or more. Measured on the compressed films, and the Mac used the caption pictures from Windows, so this does not replace the test of The Last Gate |
+| First renderer, `aniforge/blender/` | Works on the Mac. On Windows it made the sample job, the same scene with two real characters, and The Last Gate. **G2 is done: the same job gives the same film on both computers** |
+| The Last Gate on Windows 11, compared with the Mac | Works. 1080 pictures in 252 seconds, same film length and size, sound 0.9999 alike. 61 of 67 compared pictures have no visible difference, and the three worst differ in 1 pixel of 230,400. This is the 640×360 preview. The result is on the branch `windows-test-package` |
+| Sample job, Windows film against Mac film | Same length, size and sound. In 51 compared pictures, one of every four, at most 0.19% of the pixels look different, half of the pictures stay under 0.02%. Pictures four frames apart differ by 5% or more. Measured on the compressed films, and the Mac used the caption pictures from Windows |
 | Windows changes of 25 December, checked on the Mac | All 147 tests and the 3 checks in `aniforge/blender/probe_windows.py` pass. The 8 voices of the first cut pass the new check that a line fits its shot |
-| Package for Windows, `local/AniForge_Windows.zip` | Works on the Mac from a freshly unpacked folder: 1080 pictures, 67 of 67 compared without a visible difference, 175 seconds. It notices missing shadows and a pose that is two frames late. `START.bat` itself has never run. It is on the branch `windows-test-package` |
+| Package for Windows, `local/AniForge_Windows.zip` | Works on the Mac from a freshly unpacked folder: 1080 pictures, 67 of 67 compared without a visible difference, 175 seconds. It notices missing shadows and a pose that is two frames late. It ran on the Windows laptop on 25 December. It is on the branch `windows-test-package` |
 | The Last Gate as a preview, started by the app's own code | Works. 15 shots, 45 seconds, 640×360, H.264 and AAC, captions in Hindi and Marathi. 3 minutes 20 seconds on the M4. After a change to one shot of 3 seconds: 23 seconds |
 | Every blow touches | Works. 126 fights: 7 attacks, both sides, 3 pairs of sizes, against nothing, a block and a dodge. The largest gap is 0.5 cm |
 | Every move, direction, camera and effect | Works. The camera stays in the courtyard and never jumps |
@@ -117,7 +118,6 @@ This was done by the same agent that wrote the app. G7 still needs a fresh revie
 
 ## Waiting for people
 
-- The Last Gate on Windows: download `AniForge_Windows.zip` from the branch `windows-test-package`, unpack it, start `START.bat`, and send the folder `result` back.
 - Both sides: write the two proposals of `aniforge/blender/README.md` into `aniforge/shared/`. The Windows review supports both (caption pictures, lengths of the moves).
 - Owner: preview model ID, tags, voices and price in `preview.local.json`, and approval of further downloads (VRM add-on, moves).
 - Fluent speakers: approve the Hindi and Marathi film lines and the two test sentences.
