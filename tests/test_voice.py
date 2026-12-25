@@ -76,6 +76,7 @@ def test_word_check():
     ("शाब्बास. आता तूच गुरू.", "शाब्बास, आता तूच गुरु।", True), ("शाब्बास. आता तूच गुरू.", "शाब्बास, आता तूच करू.", False),
     ("मी तुला लढायला शिकवलंय!", "मी तुला लढायला शिकवलं आहे.", True), ("मुझे आज वही हिन्दी किताब चाहिये", "मुझे आज वही हिंदी किताब चाहिए", True),
     ("वो कल शाम अपने घर गयी थी", "वो कल शाम अपने घर गई थी", True), ("Stop right there!", "stop right there", True),
+    ("ये आख़िरी वार है!", "यह आखरी वार है।", True), ("वो वार था!", "वह वार था।", True),
 ])
 def test_another_consonant_is_another_word(written, heard, ok):
     assert compare(written, heard)["ok"] is ok

@@ -7,6 +7,7 @@ below the hips, in leg lengths. Hips: the same, as an offset. Angles are degrees
 
 import math
 
+FPS = 24
 REST = {
     "turn": 0, "pitch": 0, "fwd": 0, "up": 0, "side": 0,  # the whole body
     "hips": (0, 0, 0), "hip_yaw": 0, "lean": 2, "twist": 0, "bend": 0, "nod": 0, "look": 0, "tilt": 0,
@@ -65,10 +66,10 @@ MOVES = {
                                            (.45, pose(HURT, fwd=-.45, lean=14, nod=16, hips=(0, -.12, -.20))), (1.1, pose(GUARD, fwd=-.5))], "face": "hurt"},
     "thrown_back": {"seconds": 1.0, "keys": [(0, GUARD), (.08, pose(HURT, lean=26, nod=20, hips=(0, -.22, -.05), lh=(.2, .9, .1), rh=(.2, .9, .0))),
                                              (.40, pose(LYING, pitch=-40, up=.18, fwd=-1.1, lean=22, lh=(.3, .8, .4), rh=(.3, .8, .3), lf=(.14, .45, .25), rf=(.2, .35, .4))),
-                                             (.72, pose(LYING, fwd=-1.75)), (.82, pose(LYING, fwd=-1.85, up=-.67)), (1.0, pose(LYING, fwd=-1.95))], "face": "hurt", "stay": True},
+                                             (.72, pose(LYING, fwd=-1.75)), (.82, pose(LYING, fwd=-1.85, up=-.67)), (1.0, pose(LYING, fwd=-1.95))], "face": "hurt", "stay": True, "lands": .82},
     "knockdown": {"seconds": 1.3, "keys": [(0, GUARD), (.10, pose(HURT, lean=30, nod=26, hips=(0, -.30, -.08), lh=(.1, .9, .0), rh=(.1, .9, -.1), fwd=-.1)),
                                            (.55, pose(LYING, pitch=-46, up=.02, fwd=-.9, lean=10, lh=(.4, .7, .5), rh=(.5, .6, .4), lf=(.14, .3, .1), rf=(.2, .3, .25))),
-                                           (.95, pose(LYING, fwd=-1.35)), (1.05, pose(LYING, fwd=-1.4, up=-.68)), (1.3, pose(LYING, fwd=-1.4))], "face": "hurt", "stay": True},
+                                           (.95, pose(LYING, fwd=-1.35)), (1.05, pose(LYING, fwd=-1.4, up=-.68)), (1.3, pose(LYING, fwd=-1.4))], "face": "hurt", "stay": True, "lands": 1.05},
     "get_up": {"seconds": 3.2, "keys": [(0, pose(KNEEL, lean=52, nod=30, hips=(0, .02, -.50))), (.9, KNEEL), (1.7, pose(KNEEL, lean=26, nod=2)),
                                         (2.4, pose(GUARD, hips=(0, .04, -.24), lean=26, nod=6)), (3.2, GUARD)]},
     "power_up": {"seconds": 1.1, "keys": [(0, GUARD), (.35, pose(hips=(0, 0, -.24), lean=26, nod=22, lh=(.10, .30, -.52), rh=(.10, .30, -.52), lf=(.26, .10, 0), rf=(.26, -.14, 0))),
@@ -192,6 +193,46 @@ class Part:
     def doing(self, t):
         act = next((a for a in reversed(self.acts) if a["start"] <= t), None)
         return act if act and (t - act["start"] <= MOVES[act["move"]]["seconds"] or MOVES[act["move"]].get("stay") or MOVES[act["move"]].get("loop") or "gait" in MOVES[act["move"]]) else None
+
+
+def fight(shot, reactions):
+    """When every blow of a shot arrives and what it does. The picture and the sound both follow this.
+
+    reactions: {attack: reaction}. Returns the blows in order, and the moments at which somebody falls to the ground.
+    `moment` is in body time. `time` is in film time, which is later, because both bodies stand still for a moment at every hit.
+    """
+    length, parts, stops, blows = shot["frames"] / FPS, {}, [], []
+    for action in shot["actions"]:
+        for name in filter(None, (action["who"], action.get("target"))):
+            parts.setdefault(name, Part("guard", 1, length))
+        parts[action["who"]].add(action["move"], action["start"])
+
+    def film(moment):
+        return moment + sum(seconds for start, seconds in stops if start < moment)
+
+    order = sorted((a["start"] + MOVES[a["move"]]["contact"], n, a) for n, a in enumerate(shot["actions"]) if a["move"] in ATTACKS and a.get("target"))
+    for moment, _, action in order:
+        if moment >= length or action["who"] == action["target"]:
+            continue
+        defender = parts[action["target"]]
+        answer = defender.doing(moment)
+        answer = answer["move"] if answer else None
+        blow = {"action": action, "moment": moment, "answer": answer, "hit": answer not in ("dodge", "jump"), "reaction": None,
+                "time": 2 * math.ceil(round((moment + sum(seconds for _, seconds in stops)) * FPS / 2, 4)) / FPS}
+        blows.append(blow)
+        if blow["hit"]:
+            stops.append((moment, MOVES[action["move"]]["stop"] / FPS))
+            planned = any(a["who"] == action["target"] and abs(a["start"] - moment) < .4 and MOVES[a["move"]].get("face") for a in shot["actions"])
+            if answer != "block" and not planned:
+                blow["reaction"] = reactions[action["move"]]
+                defender.add(blow["reaction"], moment)
+    falls = []
+    for part in parts.values():
+        for act, after in zip(part.acts, [*part.acts[1:], None]):
+            ground = act["start"] + MOVES[act["move"]].get("lands", math.inf)
+            if ground < length and (not after or after["start"] > ground):
+                falls.append(film(ground))
+    return blows, sorted(falls)
 
 
 def speak(pose_now, body, strength, talking):

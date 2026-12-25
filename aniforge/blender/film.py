@@ -1,15 +1,17 @@
-"""Joins the finished frames, the voices and the caption pictures into film.mp4."""
+"""Joins the finished frames, the sound and the caption pictures into film.mp4."""
 
 import json
 import wave
+from pathlib import Path
 
 import aud
 import bpy
 import numpy as np
 
 from look import no_notes, render_path
+from sounds import RATE, mix_down
 
-RATE = 48000
+CATALOGUE = Path(__file__).resolve().parent.parent / "shared" / "catalogue.json"
 
 
 def pictures(job, folder):
@@ -40,8 +42,8 @@ def speech(shot, fps):
 
 
 def mix(job, folder, target):
-    """All voices in one sound file. With a strip for each voice Blender needs five times as long to join the film."""
-    total = np.zeros(round(job["frames"] / job["fps"] * RATE))
+    """Voices, rain and hits in one sound file. With a strip for each voice Blender needs five times as long to join the film."""
+    spoken, total = [], np.zeros(round(job["frames"] / job["fps"] * RATE))
     for shot in job["shots"]:
         if shot["audio"]:
             voice = aud.Sound.file(str(folder / shot["audio"]["file"])).resample(RATE, 3).data().mean(1)
@@ -50,11 +52,14 @@ def mix(job, folder, target):
             if start < 0 or start + len(voice) > min(end, len(total)):
                 raise ValueError(f"{shot['id']}: the recorded line does not fit. Choose a shorter take or extend the shot.")
             total[start:start + len(voice)] += voice
+            spoken.append((start, start + len(voice)))
+    moves = json.loads(CATALOGUE.read_text(encoding="utf-8"))["moves"]
+    total = mix_down(job, total, spoken, {name: move.get("reaction") for name, move in moves.items()})
     with wave.open(str(target), "wb") as file:
-        file.setnchannels(1)
+        file.setnchannels(2)
         file.setsampwidth(2)
         file.setframerate(RATE)
-        file.writeframes((np.clip(total, -1, 1) * 32767).astype("<i2").tobytes())
+        file.writeframes((total * 32767).astype("<i2").tobytes())
 
 
 def make_film(job, folder, frames, target):
@@ -87,7 +92,7 @@ def make_film(job, folder, frames, target):
             words.blend_type, words.frame_final_duration = "ALPHA_OVER", end - spoken
     sound = target.with_name("part.wav")
     mix(job, folder, sound)
-    strips.new_sound("voices", str(sound), 2, 1)
+    strips.new_sound("sound", str(sound), 2, 1)
     video = scene.render.ffmpeg
     scene.render.image_settings.media_type, scene.render.image_settings.file_format = "VIDEO", "FFMPEG"
     video.format, video.codec, video.constant_rate_factor, video.gopsize = "MPEG4", "H264", "HIGH", 24

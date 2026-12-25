@@ -11,7 +11,8 @@ Turns a job folder into pictures and a film. The app starts it, and [CONTRACT.md
 | `imported.py` | Characters from `.vrm` files, versions 0 and 1 |
 | `stage.py` | Courtyard, 12 cameras, effects |
 | `look.py` | Two flat tones, outlines, impact frames |
-| `film.py` | Frames, voices and captions to `film.mp4` |
+| `sounds.py` | Rain, swings, hits and falls, calculated without sound files, and the mix with the voices. Plain Python |
+| `film.py` | Frames, sound and captions to `film.mp4` |
 | `probe_windows.py` | Regression checks for two real VRMs, voice length and literal output paths |
 
 ## How it works
@@ -20,6 +21,8 @@ Turns a job folder into pictures and a film. The app starts it, and [CONTRACT.md
 - **A pose says where hands and feet are**, not how joints bend. So one move fits every size, and also an imported character.
 - **Every blow touches.** The attacker steps forward by the measured gap. A small fighter who cannot reach leaps. A block stops the blow at the hands, and a dodge makes it miss.
 - **Both bodies stand still for 2 or 4 frames at a hit.** Then the other one reacts with the `reaction` from the catalogue.
+- **Picture and sound share one rule for hits**, `fight` in `moves.py`. A hit sounds on the frame on which it lands, a block sounds softer, and a dodge leaves only the swing.
+- **Rain is heard only in shots with a rain effect.** It gets half as loud while somebody speaks.
 - **Randomness comes only from the seed of the shot.** The same job gives the same picture files on the same computer.
 - **A stopped render goes on** at the first missing frame.
 

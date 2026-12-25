@@ -56,7 +56,7 @@ These are first takes with the default voices. Nobody has listened to them, and 
 - Small fighters missed the head of tall ones by up to 24 cm. They leap now.
 - Blender hides the date and render time in every picture. This is switched off, also in the film.
 
-**Not done:** sounds of rain and hits, swinging hair on imported characters. Hands are always fists.
+**Not done:** swinging hair on imported characters. Hands are always fists.
 
 ## G3 Characters, G4 Story and retake
 
@@ -119,7 +119,9 @@ The pages are `local/voice_test/flash/listen_hi-IN.html` and `listen_mr-IN.html`
 | Captions in the first cut | The same words as the lines, 8 of 8 |
 | Speech in the first cut | Ends inside its shot, 8 of 8 |
 | Loudness of the whisper in the first cut | -16.9 dB, about as loud as the sad line (-15.7). At full strength the test clips are near -22 dB, so raise the strength of shot 3 and listen |
-| Rain, hits and the final sound mix | Not started. The contract does not say who makes these sounds. Both sides must agree |
+| Rain, hits and the sound mix | Works on the Mac, in every film the app makes. The plan gives sound to the Mac side, so nothing was left to agree. The sounds are calculated by our own code: no sound file, no download, no licence. In the 45-second film each of the 5 hits sounds on its own frame, and a harder blow is louder. The rain is 18 to 28 dB softer than each spoken line, and Saaras still heard the right words in 8 of 8 lines of the finished film. Nothing clips. **Nobody has listened to it yet** |
+| Pictures after the change | The timing of hits moved into one rule for picture and sound. All 288 pictures of the 5 fight shots stayed exactly the same |
+| Sounds that are not there | Steps, clothes, the glow of Tara's power, music. Nobody asked for them yet |
 
 **Problem found and fixed: the word check missed a wrong word.** It only counted how many letters differ. So "ये आख़िरी बार है" (this is the last time) passed for "ये आख़िरी वार है" (this is the final blow), and करू passed for गुरू. Another consonant now counts as another word, while spellings such as गयी and गई still match. Of all 30 film clips made so far, 6 had a wrong word and were replaced, 5 of them in line 7. That may be the voice, or Saaras may write the more common phrase, so a person should listen to line 7 first. The 12 auditions pass the new check too. What Saaras heard in the 64 clips of the voice test was not kept, so those must be checked again before the report.
 
@@ -149,5 +151,5 @@ This was done by the same agent that wrote the app. G7 still needs a fresh revie
 - Fluent speakers: approve the two test sentences of the voice test.
 - Listeners: three per language for the voice test.
 - Owner: choose the voices of Tara and Rudra.
-- Both sides: agree who makes rain, hits and the sound mix.
+- Mac side's owner: listen to the rain and the hits.
 - Owner: a licence for this code, and approval before the repository becomes public. Blender's makers ask that published scripts which use its Python functions have a GPL-compatible licence, and `aniforge/blender/` does.

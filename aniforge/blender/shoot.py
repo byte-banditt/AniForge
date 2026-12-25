@@ -9,7 +9,7 @@ import numpy as np
 from mathutils import Matrix, Vector
 
 from look import no_notes, render_path, set_impact
-from moves import ATTACKS, MOVES, Part, freeze, sample, speak
+from moves import ATTACKS, MOVES, Part, fight, freeze, sample, speak
 from people import Person
 from stage import FPS, Effects, camera_plan, courtyard, look_from, shake
 
@@ -156,13 +156,10 @@ class Shot:
     def _land(self, catalogue):
         """Moves each attacker forward so far that the blow really touches, and lets the other one react at that moment."""
         self.stops, self.hits = [], []
-        blows = sorted((a["start"] + MOVES[a["move"]]["contact"], n, a) for n, a in enumerate(self.shot["actions"]) if a["move"] in ATTACKS and a.get("target"))
-        for moment, _, action in blows:
+        blows, _ = fight(self.shot, {name: move.get("reaction") for name, move in catalogue["moves"].items()})
+        for blow in blows:
+            action, moment, answer = blow["action"], blow["moment"], blow["answer"]
             move, attacker, defender = MOVES[action["move"]], self.actors[action["who"]], self.actors[action["target"]]
-            if moment >= self.length or attacker is defender:
-                continue
-            answer = defender.part.doing(moment)
-            answer = answer["move"] if answer else None
             aimed = "guard" if answer == "block" and move["target"] != "knee" else move["target"]
             defender.stand(moment, {**defender.part.at(moment), "side": 0} if answer != "dodge" else {**sample("guard", 0), "fwd": 0})
             spot = defender.target(aimed)
@@ -176,15 +173,13 @@ class Shot:
                 attacker.stand(moment)
             gap = (spot - attacker.person.point(bone)).dot(attacker.ahead) - DEPTH[aimed] * defender.size - TIP[limb] * attacker.size
             act["lunge"] = max(-.4, gap)
-            if answer in ("dodge", "jump"):
+            if not blow["hit"]:
                 continue
-            frame = 2 * math.ceil(round((moment + sum(seconds for _, seconds in self.stops)) * FPS / 2, 4))
             self.stops.append((moment, move["stop"] / FPS))
             attacker.stand(moment)
-            self.hits.append((frame / FPS, attacker.person.point(bone) + attacker.ahead * TIP[limb] * attacker.size))
-            planned = any(a["who"] == action["target"] and abs(a["start"] - moment) < .4 and MOVES[a["move"]].get("face") for a in self.shot["actions"])
-            if answer != "block" and not planned:
-                defender.part.add(catalogue["moves"][action["move"]]["reaction"], moment)
+            self.hits.append((blow["time"], attacker.person.point(bone) + attacker.ahead * TIP[limb] * attacker.size))
+            if blow["reaction"]:
+                defender.part.add(blow["reaction"], moment)
 
     def _face(self, name, actor, t, body):
         doing = actor.part.doing(body)

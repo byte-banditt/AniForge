@@ -5,14 +5,15 @@ import unicodedata
 from difflib import SequenceMatcher
 
 _NUKTA = "\u093c"
+_SPOKEN = {"यह": "ये", "वह": "वो"}  # written in two ways, spoken in one
 
 
 def words(text):
-    """Words without punctuation, in one spelling. ख़ and ख count as the same letter."""
+    """Words without punctuation, in one spelling. ख़ and ख count as the same letter, यह and ये as the same word."""
     text = unicodedata.normalize("NFD", text).replace(_NUKTA, "").replace("\u0901", "\u0902")
     text = unicodedata.normalize("NFC", text).casefold()
     kept = "".join(c if unicodedata.category(c)[0] in "LMN" else " " for c in text)
-    return kept.split()
+    return [_SPOKEN.get(word, word) for word in kept.split()]
 
 
 def _consonants(kept):

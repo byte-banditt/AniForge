@@ -8,8 +8,8 @@ import numpy as np
 from mathutils import Matrix, Vector
 
 from look import Nodes, behind, glow, mesh_object, move_points, painted, set_impact, toon
+from moves import FPS
 
-FPS = 24
 STONE, STONE_LOW, WOOD = (.118, .135, .200, 1), (.095, .108, .168, 1), (.135, .058, .036, 1)
 
 
