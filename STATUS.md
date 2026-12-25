@@ -18,8 +18,8 @@ Updated 25 December 2026. Words used here: **works** (run for real), **failed**,
 
 | Item | Result |
 |---|---|
-| Project format, shot plan format, checks | Works, waiting for the Windows side to review `aniforge/shared/CONTRACT.md` |
-| Sample job, with a test tone instead of a voice | Works on the Mac, untested on Windows |
+| Project format, shot plan format, checks | Works. The Windows side reviewed the contract and kept all IDs, see [its report](aniforge/blender/STATUS.md) |
+| Sample job, with a test tone instead of a voice | Works on both. See G2 for the comparison |
 | Catalogue | 20 moves and 12 cameras named. Clip, length, contact and reach are still empty. The renderer's README proposes lengths and contacts, and both sides must agree before they go in |
 
 ## GL One spoken line, Mac side
@@ -37,15 +37,17 @@ These are first takes with the default voices. Nobody has listened to them, and 
 | Item | Result |
 |---|---|
 | The app starts Blender, shows progress, reports the reason of a failure, stops it | Works on the Mac |
-| First renderer, `aniforge/blender/` | Works on the Mac. **Untested on Windows**, so G2 is not done yet. `tools/pack_windows.py` packs the job for a test there |
-| Package for Windows, `local/AniForge_Windows.zip` | Works on the Mac from a freshly unpacked folder: 1080 pictures, 67 of 67 compared without a visible difference, 175 seconds. It notices missing shadows and a pose that is two frames late. `START.bat` itself has never run |
+| First renderer, `aniforge/blender/` | Works on the Mac. On Windows it made the sample job and the same scene with two real characters. The Last Gate has not run there yet, so **G2 is not done** |
+| Sample job, Windows film against Mac film | Same length, size and sound. In 51 compared pictures, one of every four, at most 0.19% of the pixels look different, half of the pictures stay under 0.02%. Pictures four frames apart differ by 5% or more. Measured on the compressed films, and the Mac used the caption pictures from Windows, so this does not replace the test of The Last Gate |
+| Windows changes of 25 December, checked on the Mac | All 147 tests and the 3 checks in `aniforge/blender/probe_windows.py` pass. The 8 voices of the first cut pass the new check that a line fits its shot |
+| Package for Windows, `local/AniForge_Windows.zip` | Works on the Mac from a freshly unpacked folder: 1080 pictures, 67 of 67 compared without a visible difference, 175 seconds. It notices missing shadows and a pose that is two frames late. `START.bat` itself has never run. The package holds the code of commit `a364e5a`, before the Windows changes |
 | The Last Gate as a preview, started by the app's own code | Works. 15 shots, 45 seconds, 640×360, H.264 and AAC, captions in Hindi and Marathi. 3 minutes 20 seconds on the M4. After a change to one shot of 3 seconds: 23 seconds |
 | Every blow touches | Works. 126 fights: 7 attacks, both sides, 3 pairs of sizes, against nothing, a block and a dodge. The largest gap is 0.5 cm |
 | Every move, direction, camera and effect | Works. The camera stays in the courtyard and never jumps |
 | Only changed shots are made again | Works. A stopped render goes on where it was, and gives the same files again |
 | Final 1080p | One test frame on the Mac, about 1 second. No whole film: that is the Windows laptop's job |
 
-**The characters are stand-ins**, built from simple shapes by our own code, because the downloads are not approved. The pictures were judged only by the agent that made them.
+**The characters are stand-ins**, built from simple shapes by our own code. Two complete CC0 characters from pixiv are in `aniforge/assets/pixiv/`, added by the Windows side, and can be imported. The pictures were judged only by the agent that made them.
 
 **Problems found and fixed**
 
@@ -65,7 +67,7 @@ These are first takes with the default voices. Nobody has listened to them, and 
 | "Make this shot angrier" | Works. The line becomes angry, but the camera and strength stayed the same |
 | Undo, versions of a line, a longer shot for longer speech | Works |
 | Character parts from a description | Works. Wishes that are not in the list, such as a spear, are reported |
-| Import of `.vrm`, versions 0 and 1 | Works with files that the tests make from our own character. They move, speak and get our colours. Untested with a real character from outside |
+| Import of `.vrm`, versions 0 and 1 | Works with files that the tests make from our own character. They move, speak and get our colours. The renderer also draws the two real pixiv characters. Importing those from the app window is untested on the Mac |
 | Recording with the microphone | Untested |
 | Character pictures, stills, preview | Work from the app window. Final video: see G2 |
 | Install from the README | Works on this Mac in a fresh copy, all tests passed. Untested on another Mac |
@@ -115,12 +117,11 @@ This was done by the same agent that wrote the app. G7 still needs a fresh revie
 
 ## Waiting for people
 
-- Windows side: unpack `local/AniForge_Windows.zip`, start `START.bat`, and send the folder `result` back. This Mac cannot reach the Windows laptop, so a person has to copy the file.
-- Windows side: review `aniforge/shared/CONTRACT.md`. It is in the same package, in `code`.
-- Both sides: agree to the two proposals in `aniforge/blender/README.md` (caption pictures, lengths of the moves).
-- Owner: preview model ID, tags, voices and price in `preview.local.json`, and approval of the downloads (VRM add-on, CC0 models, moves).
+- The Last Gate on Windows: the package `local/AniForge_Windows.zip` is only on the Mac, because Git ignores `local/`. Once the Windows side has it: unpack it, start `START.bat`, and send the folder `result` back.
+- Both sides: write the two proposals of `aniforge/blender/README.md` into `aniforge/shared/`. The Windows review supports both (caption pictures, lengths of the moves).
+- Owner: preview model ID, tags, voices and price in `preview.local.json`, and approval of further downloads (VRM add-on, moves).
 - Fluent speakers: approve the Hindi and Marathi film lines and the two test sentences.
 - Listeners: three per language for the voice test.
 - Owner: choose the voices of Tara and Rudra.
 - Both sides: agree who makes rain, hits and the sound mix.
-- Owner: a licence for this code, and approval before anything is pushed. Blender's makers ask that published scripts which use its Python functions have a GPL-compatible licence, and `aniforge/blender/` does.
+- Owner: a licence for this code, and approval before the repository becomes public. Blender's makers ask that published scripts which use its Python functions have a GPL-compatible licence, and `aniforge/blender/` does.
