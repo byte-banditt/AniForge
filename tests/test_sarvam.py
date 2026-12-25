@@ -172,6 +172,24 @@ def test_script_is_built_by_the_app_from_small_answers(make):
     assert sarvam.ledger.summary()["spent"] == pytest.approx(4 * (0.01 + 0.05))
 
 
+def test_both_fighters_are_seen_in_every_fight(make):
+    close = raw_shots(fight_1={"camera": "low_angle"}, fight_2={"camera": "low_side_track"}, final_fight={"camera": "orbit"})
+    shots = director.write_script(make(STORY, HINDI, MARATHI, close), "idea")["shots"]
+    assert [shot["camera"] for shot in shots] == ["fixed", "fixed", "fixed", "low_side_track", "wide_two", "fixed", "orbit", "fixed"]
+
+
+def test_nobody_blocks_their_own_attack(make):
+    def act(*moves):
+        return {"actions": [{"who": who, "move": move, "start": 0} for who, move in moves]}
+
+    odd = raw_shots(fight_1=act(("tara", "kick_low"), ("tara", "block")), fight_2=act(("tara", "dodge"), ("tara", "punch_jab"), ("rudra", "block")),
+                    final_fight=act(("tara", "block"), ("rudra", "final_blow"), ("tara", "kick_high")))
+    shots = director.write_script(make(STORY, HINDI, MARATHI, odd), "idea")["shots"]
+    assert [[(a["who"], a["move"]) for a in shots[n]["actions"]] for n in (3, 4, 6)] == [
+        [("tara", "kick_low"), ("rudra", "block")], [("tara", "punch_jab"), ("rudra", "block")],
+        [("tara", "block"), ("rudra", "final_blow"), ("tara", "kick_high")]]
+
+
 def test_places_match_the_shape_of_the_film():
     assert director._places([f"line_0{n}" for n in range(1, 5)], True, False) == SLOTS
     assert director._places(["line_01"], True, False) == ["opening", "line_01", "fight_1", "fight_2", "final_fight"]
@@ -198,6 +216,13 @@ def test_a_bad_answer_gets_one_more_try_with_the_problems(make):
     sarvam = make(STORY, HINDI, MARATHI, peace, raw_shots())
     assert len(director.write_script(sarvam, "idea")["shots"]) == 8
     assert "fight_1: this shot needs an attack." in sarvam._sdk.sent[-1]["messages"][-1]["content"]
+
+
+def test_two_characters_with_one_name_are_asked_for_again(make):
+    twins = {**STORY, "characters": [{"name": "Tara", "description": "d"}, {"name": "Tara", "description": "d"}]}
+    sarvam = make(twins, STORY, HINDI, MARATHI, raw_shots())
+    assert [c["name"] for c in director.write_script(sarvam, "idea")["characters"]] == ["Tārā", "Rudra"]
+    assert "different name" in sarvam._sdk.sent[1]["messages"][-1]["content"]
 
 
 def test_a_plan_that_fails_twice_goes_to_the_user(make):
@@ -269,6 +294,11 @@ def test_parts(make):
     parts = FILM["characters"][0]["source"]["parts"]
     wishes = [{"wish": "wings", "expressed_by": "nothing", "nearest": "cape"}, {"wish": "tall", "expressed_by": "height", "nearest": "tall"}]
     assert director.choose_parts(make({"wishes": wishes, "parts": parts}), "wings")["not_available"] == [{"asked": "wings", "nearest": "cape"}]
+
+    pale = {**parts, "skin_colour": "#f5f5dc"}
+    assert director.choose_parts(make({"wishes": wishes, "parts": pale}), "tall")["parts"]["skin_colour"] == "#e3b591"
+    wishes.append({"wish": "pale skin", "expressed_by": "skin_colour", "nearest": "pale"})
+    assert director.choose_parts(make({"wishes": wishes, "parts": pale}), "tall, pale skin")["parts"]["skin_colour"] == "#f5f5dc"
 
 
 def test_schemas_only_offer_what_the_catalogue_has():

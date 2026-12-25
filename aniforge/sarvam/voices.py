@@ -18,9 +18,11 @@ FLASH_VOICES = {
     "hi-IN": ["ishita_hi_social", "simran_hi_social_excited", "sanchita_hi_social", "shubh_hi_stories_dramatic", "advait_hi_character", "mukul_hi_suspense"],
     "mr-IN": ["mukul_mr_stories", "soham_mr_narration", "nilesh_mr_conversation", "rupali_mr_stories", "ishita_mr_conversational", "neha_mr_narration"],
 }
+FLASH_WOMEN = {"ishita_hi_social", "simran_hi_social_excited", "sanchita_hi_social", "rupali_mr_stories", "ishita_mr_conversational", "neha_mr_narration"}
 
 
 class VoiceModel:
+    bodies = {}  # voice: the body from the parts list that it fits. Empty when that is not known.
     extra_parameters = {}
     private_strings = ()
 
@@ -32,6 +34,8 @@ class VoiceModel:
 
 
 class Flash(VoiceModel):
+    bodies = {voice: "female" if voice in FLASH_WOMEN else "male" for voices in FLASH_VOICES.values() for voice in voices}
+
     def __init__(self):
         super().__init__("Bulbul v4 Flash", FLASH_MODEL, FLASH_CREDITS, FLASH_VOICES)
 

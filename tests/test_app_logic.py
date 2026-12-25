@@ -87,6 +87,25 @@ def test_new_project_folders_do_not_collide(tmp_path):
     assert names == ["untitled", "untitled-2"]
 
 
+def test_the_folder_takes_the_name_of_the_first_script(tmp_path, monkeypatch):
+    (tmp_path / "the-gate").mkdir()
+    store = Store()
+    store.name_folder()
+    assert store.folder is None
+    store.place(tmp_path)
+    store.apply({**store.project, "title": "The Gate"})
+    store.name_folder()
+    assert store.folder.name == "the-gate-2" and Store(store.folder).project["title"] == "The Gate" and not (tmp_path / "untitled").exists()
+    store.apply({**store.project, "title": "Another"})
+    store.name_folder()
+    assert store.folder.name == "the-gate-2"
+    other = Store()
+    other.place(tmp_path)
+    monkeypatch.setattr("pathlib.Path.rename", lambda *a: (_ for _ in ()).throw(PermissionError()))
+    other.name_folder()
+    assert other.folder.name == "untitled"
+
+
 class FakeSarvam:
     voice = Flash()
 
@@ -122,6 +141,17 @@ def test_each_character_keeps_a_voice():
     assert voice_for(FakeSarvam, {**tara, "language": "mr-IN"}) == "mukul_mr_stories"
     with pytest.raises(ValueError):
         voice_for(FakeSarvam, {**tara, "language": "en-IN"})
+
+
+def test_the_first_voice_fits_the_body():
+    def voice(language, **more):
+        return voice_for(FakeSarvam, {"name": "x", "language": language, **more})
+
+    man, woman = ({"source": {"type": "parts", "parts": {"body": body}}} for body in ("male", "female"))
+    assert voice("hi-IN", **man) == "shubh_hi_stories_dramatic" and voice("hi-IN", **woman) == "ishita_hi_social"
+    assert voice("mr-IN", **man) == "mukul_mr_stories" and voice("mr-IN", **woman) == "rupali_mr_stories"
+    imported = {"source": {"type": "vrm", "file": "characters/x.vrm"}}
+    assert voice("mr-IN", **imported) == voice("mr-IN", source=None) == "mukul_mr_stories"
 
 
 def vrm_file(path, extensions, body=None):

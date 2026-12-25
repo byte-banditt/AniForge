@@ -3,6 +3,7 @@
 import copy
 import json
 import math
+import re
 import shutil
 import uuid
 from pathlib import Path
@@ -105,6 +106,14 @@ class Store:
             self.folder = _free_folder(home or HOME, self.project["title"])
             self.folder.mkdir(parents=True)
         return self.folder
+
+    def name_folder(self):
+        """The folder of a new project is made before the project has a title. This gives it the title's name later."""
+        if self.folder and re.fullmatch(r"untitled(-\d+)?", self.folder.name):
+            try:
+                self.folder = self.folder.rename(_free_folder(self.folder.parent, self.project["title"]))
+            except OSError:
+                pass  # Windows does not rename a folder that is in use. The old name works as well.
 
     def save(self):
         write_json(self.place() / "project.json", self.project)

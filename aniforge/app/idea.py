@@ -114,7 +114,7 @@ class IdeaPage(Page):
             try:
                 return director.write_script(self.app.sarvam(), idea, seconds, languages), None
             except director.PlanError as error:
-                if not error.plan or not error.plan.get("characters"):
+                if "shots" not in (error.plan or {}):  # it failed before there was a film to correct
                     raise RuntimeError("Sarvam 105B could not turn this idea into a script. Try again, or describe it differently.") from None
                 return error.plan, error
 
@@ -122,6 +122,7 @@ class IdeaPage(Page):
             script, error = answer
             project = director.apply_script(self.app.store.project, script, idea)
             self.app.store.apply({**project, "max_seconds": seconds, "main_film": False})
+            self.app.store.name_folder()
             self.app.refresh()
             self.app.say("The script is ready." if not error else "The script needs a few corrections. They are listed on the Shots screen.")
 

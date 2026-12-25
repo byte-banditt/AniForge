@@ -63,7 +63,8 @@ These are first takes with the default voices. Nobody has listened to them, and 
 | Item | Result |
 |---|---|
 | Window with Idea, Characters, Shots, Export and Settings | Works on the Mac. Tested without a screen, and opened once as a real window. Nobody has used it by hand |
-| Recorded idea to script, voices, characters and job | Works with a machine voice as the recording: 14 seconds and 0.70 credits for a film of 23 seconds |
+| Spoken idea to finished preview video | Works, 3 of 3 times, in 104 to 115 seconds and for about 0.5 credits: 9 shots, 24 to 25 seconds, with voices, captions, rain and fights. A script pressed the app's own buttons, from "Record" to "Render a fast preview", and no code or file was edited. **The recording was a machine voice** given to the app in place of the microphone. Saaras heard the right words in all 15 lines. Nobody has judged the stories or listened to the voices |
+| One wrong move corrected by hand | Works. The move was given to the other character on the Shots screen, and the new preview took 19 seconds instead of 98, because only that shot was rendered |
 | Sarvam 105B writes a valid script | 10 of 10 ideas, 2.6 to 5.1 seconds each. Nobody has judged the stories |
 | "Make this shot angrier" | Works. The line becomes angry, but the camera and strength stayed the same |
 | Undo, versions of a line, a longer shot for longer speech | Works |
@@ -79,6 +80,17 @@ These are first takes with the default voices. Nobody has listened to them, and 
 | The app on Windows | Untested |
 
 **Problem found and fixed: an imported character next to one of ours stopped the renderer.** Blender remade the bones of the imported one while ours was built. The fight test covers this pair now, and fails without the fix.
+
+**Problems found in the first spoken film, and fixed.** The film was complete without an error, but these things in it were wrong:
+- One of the three fights had a camera so close that the kick was not in the picture. The app now uses only cameras that show both fighters, and changes the camera between two fights.
+- The script spoke of swords and a halberd, which the film cannot show. 105B is now told that they fight with bare hands: no weapon in 11 of 11 later scripts.
+- 105B gave a character nearly white skin that nobody asked for. Without a wish, the skin keeps the normal colour now.
+- While this was being fixed, one description no longer said man or woman, and a brother became a woman. Every description starts with that now: right for 14 of 14 characters since then.
+- The first voice was chosen by language only, so a woman who speaks Marathi got a man's voice. It fits the body now. Measured pitch: 186 to 320 Hz for the women's voices, 100 to 152 Hz for the men's. One voice with a man's name, `advait_hi_character`, sounds high (241 Hz), but it is never the first choice.
+- Once, one character attacked and blocked at the same time, and once two characters had the same name. The app now prevents both.
+- Small ones: the project folder stayed "untitled", and "Rendering shot 9 of 9" stayed on the screen after the end. A story that failed its check twice would have shown a raw program error.
+
+**Still weak:** the ending does not always follow the idea. In the last film the brother remembers, but nobody sees him give up. A second try or the Shots screen helps. Very dark eyes are drawn grey.
 
 **Problem found and mostly fixed: 105B answers were cut off.** The JSON schema only limited what it could write, and the model was never shown it. With the schema in the text, 84 of 85 answers were complete. The app asks again when one is cut off, and that worked for the other one.
 

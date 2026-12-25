@@ -28,7 +28,8 @@ def _menu(group):
 WRITER_RULES = f"""You write short, original anime fight scenes for the screen, in English. Answer only in the given JSON format.
 
 - story: two or three sentences. Who wants what, how the fight turns, how it ends.
-- characters: give each a fitting Indian first name. Never use names or designs from existing shows, games or films. description is how the character looks.
+- characters: give each a fitting Indian first name. Never use names or designs from existing shows, games or films. description is how the character looks. It starts with "A man", "A woman", "A boy" or "A girl", then age, hair, eyes, clothes and their colours.
+- They fight with bare hands. No weapons, neither in the lines nor in the looks, because the film cannot show them.
 - lines: in the order they are spoken. who is 1 for the first character and 2 for the second. meaning is the spoken line in English.
 - Lines sound like real people under pressure: short, natural, at most 9 words. Never describe the action.
 - direction is how the line is spoken: {', '.join(CATALOGUE['directions'])}. Use several different ones, and let the scene build up.
@@ -53,6 +54,9 @@ Effects:
 - The app adds the hit reaction to every attack, so do not add it yourself.
 - strength, 0 to 1, is how strongly the line is acted.
 - Change the camera from shot to shot. Give every shot fitting effects: weather in all of them if the scene has it. impact_frame is for the one or two biggest hits only."""
+
+# These show both fighters from head to foot. 105B also chose close cameras, which hid the kick.
+FIGHT_CAMERAS = ("low_side_track", "wide_two", "orbit")
 
 EDIT_RULES = """You change one shot as the user asks, and nothing else. summary is one short English sentence about the change.
 Send back the whole line and the whole shot with the change already made in them. At least one value must be different from before. Leave the other values as they are.
@@ -104,6 +108,19 @@ def _shot(raw, shot_id, people, line=None, **more):
             "seconds": round(raw["seconds"], 2), "strength": round(raw["strength"], 2), **more}
 
 
+def _answers(actions):
+    """Nobody blocks their own attack. When only one character attacks, the block, dodge or hit belongs to the other one."""
+    attacks = [action for action in actions if action["target"]]
+    if len({attack["who"] for attack in attacks}) != 1:
+        return actions
+    attacker, other = attacks[0]["who"], attacks[0]["target"]
+    answers = [action for action in actions if CATALOGUE["moves"][action["move"]]["kind"] in ("defence", "reaction")]
+    wrong = [action for action in answers if action["who"] == attacker]
+    if len(wrong) < len(answers):  # the other one answers already
+        return [action for action in actions if action not in wrong]
+    return [{**action, "who": other} if action in wrong else action for action in actions]
+
+
 def _places(line_ids, fights, long):
     """The shape of the film: an opening, talk, a first exchange in the middle, talk, the final fight, the last words."""
     middle, late = (len(line_ids) + 1) // 2 - 1, max(0, len(line_ids) - 2)
@@ -152,7 +169,8 @@ def write_script(sarvam, idea, max_seconds=30.0, languages=("hi-IN", "mr-IN")):
             lines.append({"id": f"line_{number:02}", "who": characters[int(line["who"]) - 1]["id"], "direction": line["direction"],
                           "sound": line["sound"], "text": line["meaning"], "meaning": line["meaning"]})
         story = {"title": answer["title"], "story": answer["story"], "characters": characters, "lines": lines}
-        return story, formats.check_characters(characters) + formats.check_lines(lines, [c["id"] for c in characters])
+        twins = ["Give each character a different name."] if len({c["name"].lower() for c in characters}) < len(characters) else []
+        return story, twins + formats.check_characters(characters) + formats.check_lines(lines, [c["id"] for c in characters])
 
     story = _ask(sarvam, "story", formats.story_schema(len(languages), max(1, most - 1), most), [
         {"role": "system", "content": WRITER_RULES},
@@ -180,6 +198,11 @@ def write_script(sarvam, idea, max_seconds=30.0, languages=("hi-IN", "mr-IN")):
             shots.append(_shot(answer[slot], f"shot_{number:02}", people, line and line["id"], **more))
             if "fight" in slot and not any(action["target"] for action in shots[-1]["actions"]):
                 problems.append(f"{slot}: this shot needs an attack.")
+            if "fight" in slot:
+                shots[-1]["actions"] = _answers(shots[-1]["actions"])
+            before = shots[-2]["camera"] if number > 1 else None
+            if "fight" in slot and (shots[-1]["camera"] not in FIGHT_CAMERAS or shots[-1]["camera"] == before):
+                shots[-1]["camera"] = next(camera for camera in FIGHT_CAMERAS if camera != before)
         shots = _fit(shots, max_seconds)
         return {**script, "shots": shots}, problems + formats.check_shots(shots, ids, people, max_seconds)
 
@@ -266,7 +289,10 @@ def choose_parts(sarvam, description):
 
     def build(answer):
         missing = [{"asked": w["wish"], "nearest": w["nearest"]} for w in answer["wishes"] if w["expressed_by"] == "nothing"]
-        return {"parts": answer["parts"], "not_available": missing}, formats.check_parts(answer["parts"])
+        parts = answer["parts"]
+        if not any(w["expressed_by"] == "skin_colour" for w in answer["wishes"]):
+            parts = {**parts, "skin_colour": menu["colours"]["skin_colour"]["default"]}  # left alone, 105B makes everybody pale
+        return {"parts": parts, "not_available": missing}, formats.check_parts(parts)
 
     return _ask(sarvam, "parts", formats.parts_schema(), [
         {"role": "system", "content": "You turn a description of an anime character into choices from a fixed parts list.\n"

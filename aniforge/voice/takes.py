@@ -11,14 +11,15 @@ MAX_TAKES = 3
 
 
 def voice_for(sarvam, character):
-    """The character's own voice for the current voice model. The first one that fits is the default."""
+    """The character's own voice for the current voice model. The first one that fits the language and the body is the default."""
     choices = sarvam.voice.voices.get(character["language"], [])
     chosen = character.get("voices", {}).get(sarvam.voice.name)
     if chosen in choices:
         return chosen
     if not choices:
         raise ValueError(f"There is no voice for {character['name']}'s language yet.")
-    return choices[0]
+    body = (character.get("source") or {}).get("parts", {}).get("body")
+    return next((voice for voice in choices if sarvam.voice.bodies.get(voice) == body), choices[0])
 
 
 def make_take(sarvam, folder, project, line_id):

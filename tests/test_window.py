@@ -163,6 +163,13 @@ def test_idea_to_script(qt, window, monkeypatch):
     assert window.store.project["title"] == "The Last Gate" and window.store.problems() == [] and "एक लड़ाई" in window.store.project["idea"]
     assert window.store.project["characters"][0]["source"]  # Tara keeps the look she already had
 
+    def fails(*a):
+        raise director.PlanError(["Give each character a different name."], {k: script[k] for k in ("title", "characters", "lines")})
+    monkeypatch.setattr(director, "write_script", fails)
+    page.start()
+    wait(qt, window)
+    assert "could not turn this idea into a script" in str(window.failures[-1]) and window.store.project["shots"] == film["shots"]
+
 
 @pytest.mark.skipif(sys.platform == "win32", reason="the stand-in for Blender is a shell script")
 def test_missing_voices_then_a_video(qt, window, monkeypatch, tmp_path):
@@ -191,6 +198,7 @@ for shot in job["shots"]:
     page.render_film("preview")
     wait(qt, window)
     assert window.failures == [] and page.film.is_file() and page.bar.value() == page.bar.maximum() == 204
+    assert window.message.text() == ""  # not "Rendering shot 3 of 3" for ever
 
 
 def test_without_the_renderer_the_reason_is_shown(qt, window, monkeypatch, tmp_path):
@@ -226,11 +234,11 @@ def test_character_parts_and_import(qt, window, monkeypatch, tmp_path):
     window.show_page("Characters")
     card = window.pages["Characters"].cards["tara"]
     parts = {**window.store.project["characters"][0]["source"]["parts"], "hair_colour": "#112233"}
-    monkeypatch.setattr(director, "choose_parts", lambda *a: {"parts": parts, "not_available": [{"asked": "wings", "nearest": "cape"}]})
+    monkeypatch.setattr(director, "choose_parts", lambda *a: {"parts": parts, "not_available": [{"asked": "wings", "nearest": "cape"}, {"asked": "sword", "nearest": "nothing"}]})
     card.description.setPlainText("wings")
     card.ask()
     wait(qt, window)
-    assert card.character["source"]["parts"]["hair_colour"] == "#112233" and "wings" in card.missing.text()
+    assert card.character["source"]["parts"]["hair_colour"] == "#112233" and card.missing.text().endswith("wings (nearest: cape); sword")
     card.pieces["cape"].click()
     assert "cape" in card.character["source"]["parts"]["pieces"]
 

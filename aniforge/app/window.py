@@ -186,7 +186,7 @@ class Window(QMainWindow):
 
     def progress(self, text):
         self.worker.label = text
-        self.say(text)
+        self.say(f"{text}...")  # refresh() removes a message with dots when the work is over
 
     def say_busy(self):
         self.say(f"{self.worker.label}. Wait until this is finished.")

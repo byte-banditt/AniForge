@@ -179,7 +179,7 @@ class Card(Panel):
         if not self.description.hasFocus():
             self.description.show_text(character.get("description", ""))
         lost = self.page.missing.get(self.id, [])
-        self.missing.setText("Not in the parts list: " + "; ".join(f"{m['asked']} (nearest: {m['nearest']})" for m in lost) if lost else "")
+        self.missing.setText("Not in the parts list: " + "; ".join(m["asked"] + (f" (nearest: {m['nearest']})" if m["nearest"].lower() not in ("", "nothing", "none") else "") for m in lost) if lost else "")
         self.missing.setVisible(bool(lost))
         self.imported.setVisible(source.get("type") == "vrm")
         self.maker.setVisible(source.get("type") != "vrm")
