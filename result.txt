@@ -1,0 +1,7 @@
+Windows 11, AMD64, Blender 5.3.1
+Render: 252 seconds (less if finished pictures were reused)
+OK      Pictures: 1080 expected, all there
+OK      Film: 1080 frames, 640x360, 24.0 per second
+OK      Sound: 0.9999 alike (1 is the same)
+OK      Look: 67 of 67 pictures compared, 61 without a visible difference. Largest difference: 0.00% of shot_15-50b43340a0/0109.png (allowed: 0.1%)
+SAME JOB, SAME FILM
