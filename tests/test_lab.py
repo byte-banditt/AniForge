@@ -17,6 +17,10 @@ class FakeSarvam:
         path.write_bytes(b"sound of " + path.stem.encode())
         return {"seconds": 1.0}
 
+    def listen(self, path, language, purpose):
+        self.calls.append(path.stem)
+        return voice_test.SENTENCES[language], language
+
 
 @pytest.fixture
 def local(tmp_path, monkeypatch):
@@ -57,6 +61,20 @@ def test_page_gives_nothing_away(local):
     assert not any(c["speaker"] in text for c in manifest["clips"])
     order = {c["id"]: c["direction"] for c in manifest["clips"]}
     assert [order[c["id"]] for c in data["clips"]] != sorted((order[c["id"]] for c in data["clips"]), key=list(CATALOGUE["directions"]).index)
+
+
+def test_wrong_words_are_stored_and_reported(local):
+    sarvam = FakeSarvam()
+    manifest = voice_test.make("flash", True, sarvam)
+    assert "in 0 of 0 checked clips" in voice_test.report(manifest, [])
+    sarvam.calls.clear()
+    voice_test.check("flash", sarvam)
+    manifest = voice_test.check("flash", sarvam)
+    assert len(sarvam.calls) == 16 and voice_test.report(manifest, []).count("in 8 of 8 checked clips") == 2
+    clip = next(c for c in manifest["clips"] if c["language"] == "hi-IN" and c["made"])
+    clip["words"] = "तुम वहाँ कैसे आए?"  # there, not here
+    text = voice_test.report(manifest, [])
+    assert "in 7 of 8 checked clips" in text and f"{clip['id']}: तुम वहाँ कैसे आए?" in text
 
 
 def test_report_only_counts_real_answers(local, tmp_path):
