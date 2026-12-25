@@ -91,4 +91,5 @@ def test_the_package_for_windows(tmp_path, monkeypatch):
         start = archive.read("AniForge_Windows/START.bat")
     assert {"START.bat", "job/job.json", "job/captions/index.json", "mac/film.mp4", "code/aniforge/blender/render_job.py", "code/tools/same_job.py"} <= names
     assert not [name for name in names if name.startswith("job/out") or ".env" in name or "Spec" in name or "local/" in name]
+    assert not [name for name in names if name.endswith(".vrm") or "windows-handoff" in name]
     assert start.count(b"\n") == start.count(b"\r\n")  # cmd.exe loses its place in files with Mac line ends

@@ -2,8 +2,9 @@
 
     python tools/pack_windows.py PROJECT_DIR AniForge_Windows.zip
 
-Render the preview of the project here first. The ZIP file holds the committed code, the job, one picture in 18 of the
-preview, its film, and a file to double-click. Nothing that Git ignores goes in, except the job, the pictures and the film.
+Render the preview of the project here first. The ZIP file holds the committed code without its large samples, the job,
+one picture in 18 of the preview, its film, and a file to double-click. Nothing that Git ignores goes in, except the job,
+the pictures and the film.
 """
 
 import os
@@ -25,6 +26,7 @@ from aniforge.shared.job import build_job  # noqa: E402
 
 EVERY = 18
 FOLDER = "AniForge_Windows"
+UNUSED = ("aniforge/assets/", "windows-handoff/")  # 37 MB of characters and videos. The job brings its own characters
 
 START = r"""@echo off
 cd /d "%~dp0"
@@ -82,7 +84,7 @@ def pack(project, target):
         files |= {f"mac/{name}/{n:04d}.png": (finished / name / f"{n:04d}.png").read_bytes() for n in range(1, shot["frames"] + 1, EVERY)}
     files["mac/film.mp4"] = (finished / "film.mp4").read_bytes()
     for name in git("ls-tree", "-r", "-z", "--name-only", "HEAD").decode().split("\0"):
-        if name:
+        if name and not name.startswith(UNUSED):
             files[f"code/{name}"] = git("show", f"HEAD:{name}")
     files["START.bat"] = START.replace("\n", "\r\n").encode("ascii")
     files["READ ME.txt"] = READ_ME.replace("\n", "\r\n").encode("ascii")
