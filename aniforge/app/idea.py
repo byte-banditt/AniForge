@@ -4,9 +4,9 @@ from PySide6.QtWidgets import QMessageBox, QProgressBar, QSpinBox
 
 from .. import config
 from ..sarvam import director
-from ..shared.formats import CATALOGUE, LANGUAGES
+from ..shared.formats import CATALOGUE
 from .recorder import MAX_SECONDS, Recorder
-from .ui import Page, Panel, TextBox, button, choose, combo, form, label, row
+from .ui import Page, Panel, TextBox, button, choose, combo, form, label, offer, row
 
 
 class SpeakButton:
@@ -61,9 +61,8 @@ class IdeaPage(Page):
         self.text.setAccessibleName("Your idea")
         self.text.left.connect(self.keep)
         self.speak = SpeakButton(app, self.heard)
-        languages = [(code, name) for code, name in LANGUAGES.items()]
-        self.first = combo(languages)
-        self.second = combo([("", "No second character"), *languages])
+        self.first, self.second = combo([]), combo([])
+        self.offer_languages()
         choose(self.first, "hi-IN")
         choose(self.second, "mr-IN")
         self.length = QSpinBox()
@@ -88,6 +87,10 @@ class IdeaPage(Page):
         self.script.add(self.title, self.lines, row(button("Go to characters", lambda: app.show_page("Characters"))))
         column.addWidget(self.script)
         column.addStretch(1)
+
+    def offer_languages(self):
+        offer(self.first, self.app.languages())
+        offer(self.second, [("", "No second character"), *self.app.languages()])
 
     def heard(self, text):
         self.text.show_text(f"{self.text.toPlainText().rstrip()} {text}".strip())
@@ -129,6 +132,7 @@ class IdeaPage(Page):
         self.app.run("Sarvam 105B is writing the script", write, done)
 
     def refresh(self):
+        self.offer_languages()
         project = self.app.store.project
         if not self.text.hasFocus():
             self.text.show_text(project["idea"])

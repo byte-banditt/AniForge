@@ -95,6 +95,16 @@ def combo(items, changed=None):
     return made
 
 
+def offer(box, items):
+    """New items [(value, text)] for a combo. The choice stays, or becomes the first item if it is gone."""
+    with QSignalBlocker(box):
+        now = box.currentData()
+        box.clear()
+        for value, text in items:
+            box.addItem(text, value)
+        box.setCurrentIndex(max(0, box.findData(now)))
+
+
 def choose(box, value):
     """Select without telling anyone. An unknown value shows as empty instead of as a wrong choice."""
     with QSignalBlocker(box):

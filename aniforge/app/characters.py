@@ -13,7 +13,7 @@ from ..shared.job import digest
 from ..voice.takes import voice_for
 from . import vrm
 from .blender import RENDER_SCRIPT
-from .ui import Page, Panel, TextBox, button, choose, combo, form, label, row, set_slider, slider
+from .ui import Page, Panel, TextBox, button, choose, combo, form, label, offer, row, set_slider, slider
 
 MENU = CATALOGUE["parts"]
 
@@ -32,7 +32,7 @@ class Card(Panel):
         self.picture.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.name = QLineEdit()
         self.name.editingFinished.connect(lambda: self.name.text().strip() and self.change(name=self.name.text().strip()))
-        self.language = combo(LANGUAGES.items(), lambda: self.change(language=self.language.currentData()))
+        self.language = combo([], lambda: self.change(language=self.language.currentData()))
         self.voice = combo([], self.pick_voice)
         fields = form()
         fields.addRow("Name", self.name)
@@ -43,7 +43,7 @@ class Card(Panel):
         self.description.left.connect(lambda: self.change(description=self.description.toPlainText().strip()))
         self.choose = button("Choose parts from this description", self.ask, main=True)
         self.load = button("Import .vrm", self.import_file)
-        self.missing = label("", "warning")
+        self.missing = label("", "soft")
         self.add(self.picture)
         self.box.addLayout(fields)
         self.add(self.description, row(self.choose, self.load), self.missing)
@@ -168,10 +168,14 @@ class Card(Panel):
         source = character.get("source") or {}
         if not self.name.hasFocus():
             self.name.setText(character["name"])
-        choose(self.language, character["language"])
-        self.voice.clear()
-        for voice in self.app.voice_model().voices.get(character["language"], []):
-            self.voice.addItem(voice.replace("_", " "), voice)
+        languages, spoken = self.app.languages(), character["language"]
+        if spoken not in dict(languages):
+            languages.append((spoken, f"{LANGUAGES[spoken]} (no voice yet)"))
+        offer(self.language, languages)
+        choose(self.language, spoken)
+        model = self.app.voice_model()
+        kinds = {"female": " (woman)", "male": " (man)"}
+        offer(self.voice, [(voice, voice.replace("_", " ") + kinds.get(model.bodies.get(voice), "")) for voice in model.voices.get(spoken, [])])
         try:
             choose(self.voice, voice_for(self.app, character))
         except ValueError:
@@ -179,7 +183,7 @@ class Card(Panel):
         if not self.description.hasFocus():
             self.description.show_text(character.get("description", ""))
         lost = self.page.missing.get(self.id, [])
-        self.missing.setText("Not in the parts list: " + "; ".join(m["asked"] + (f" (nearest: {m['nearest']})" if m["nearest"].lower() not in ("", "nothing", "none") else "") for m in lost) if lost else "")
+        self.missing.setText("You can go on. The app has no parts for this, so it is left out: " + "; ".join(m["asked"] + (f" (nearest: {m['nearest']})" if m["nearest"].lower() not in ("", "nothing", "none") else "") for m in lost) if lost else "")
         self.missing.setVisible(bool(lost))
         self.imported.setVisible(source.get("type") == "vrm")
         self.maker.setVisible(source.get("type") != "vrm")

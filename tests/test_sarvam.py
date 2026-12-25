@@ -2,6 +2,7 @@ import base64
 import copy
 import json
 import threading
+import typing
 from pathlib import Path
 from types import SimpleNamespace as Reply
 
@@ -12,7 +13,7 @@ from sarvamai.core.api_error import ApiError
 from aniforge.sarvam import director
 from aniforge.sarvam.budget import BudgetError, Ledger
 from aniforge.sarvam.client import Sarvam, SarvamError
-from aniforge.sarvam.voices import Flash, Preview
+from aniforge.sarvam.voices import FLASH_WOMEN, Flash, Preview
 from aniforge.shared import formats
 from aniforge.shared.formats import CATALOGUE, check_project, new_project
 from aniforge.shared.job import load_project
@@ -54,6 +55,13 @@ def make(tmp_path):
     def build(*answers, error=None, voice=None, **limits):
         return Sarvam(key="secret-key", ledger=Ledger(tmp_path / "ledger.jsonl", **limits), voice_model=voice or Flash(), sdk=FakeSdk(answers, error))
     return build
+
+
+def test_every_flash_voice_is_named_by_sarvam():
+    from sarvamai.types.text_to_speech_speaker import TextToSpeechSpeaker
+    known = {name for names in typing.get_args(TextToSpeechSpeaker) for name in typing.get_args(names)}
+    assert {voice for voices in Flash().voices.values() for voice in voices} <= known
+    assert FLASH_WOMEN <= set(Flash.bodies)
 
 
 def test_budget_keeps_the_film_reserve(tmp_path):

@@ -14,11 +14,22 @@ FLASH = {
     "neutral": (1.00, 0.00, 1.0, 0.6), "whisper": (0.85, -0.10, 0.4, 0.5), "angry": (1.12, -0.12, 1.7, 0.9), "shout": (1.10, 0.20, 2.3, 1.0),
     "sad": (0.80, -0.15, 0.8, 0.8), "fear": (1.20, 0.20, 0.9, 1.0), "confused": (0.92, 0.12, 1.0, 0.8), "happy": (1.08, 0.15, 1.2, 0.9),
 }
+# Sarvam names no Flash voice for Malayalam and Odia, and no clear woman's voice for Punjabi and Tamil.
 FLASH_VOICES = {
     "hi-IN": ["ishita_hi_social", "simran_hi_social_excited", "sanchita_hi_social", "shubh_hi_stories_dramatic", "advait_hi_character", "mukul_hi_suspense"],
     "mr-IN": ["mukul_mr_stories", "soham_mr_narration", "nilesh_mr_conversation", "rupali_mr_stories", "ishita_mr_conversational", "neha_mr_narration"],
+    "en-IN": ["ishita_en_social", "simran_en_conversation", "sanchita_en_social", "shubh_en_narration", "varun_en_suspense", "rustom_en_suspense"],
+    "bn-IN": ["roopa_bn_conversational", "bimal_bn_suspense"],
+    "gu-IN": ["pooja_gu_conversational", "pooja_gu_customer", "bhavik_gu_conversation"],
+    "kn-IN": ["chaitra_kn_conversation", "suchitra_kn_narration", "chetan_kn_conversation"],
+    "pa-IN": ["harpreet_pa_narration", "jaspal_pa_banking"],
+    "ta-IN": ["vijay_ta_narration", "gokul_ta_narration", "aravind_ta_ads"],
+    "te-IN": ["kavitha_te_conversation", "pooja_te_conversation", "tarun_te_narration"],
 }
-FLASH_WOMEN = {"ishita_hi_social", "simran_hi_social_excited", "sanchita_hi_social", "rupali_mr_stories", "ishita_mr_conversational", "neha_mr_narration"}
+# By the measured pitch of real clips.
+FLASH_WOMEN = {"ishita_hi_social", "simran_hi_social_excited", "sanchita_hi_social", "rupali_mr_stories", "ishita_mr_conversational", "neha_mr_narration",
+               "ishita_en_social", "simran_en_conversation", "sanchita_en_social", "roopa_bn_conversational", "pooja_gu_conversational", "pooja_gu_customer",
+               "chaitra_kn_conversation", "suchitra_kn_narration", "kavitha_te_conversation", "pooja_te_conversation"}
 
 
 class VoiceModel:

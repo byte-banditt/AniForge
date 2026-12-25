@@ -230,6 +230,28 @@ def test_the_real_renderer_from_the_real_window(qt, window, monkeypatch):
     assert opened and index["resolution"] == [1920, 1080] and index["shot_05"]["text"] == "तो देखिए, मैंने क्या सीखा!"
 
 
+def test_only_languages_with_a_voice_are_offered(qt, window):
+    """An English character was offered, but had no voice, so the film could not be finished."""
+    offered = dict(window.languages())
+    assert "en-IN" in offered and "ml-IN" not in offered
+    idea = window.pages["Idea"]
+    for box in (idea.first, idea.second):
+        assert {box.itemData(n) for n in range(box.count())} - {""} == set(offered)
+    idea.second.setCurrentIndex(idea.second.findData("en-IN"))
+    window.refresh()
+    assert (idea.first.currentData(), idea.second.currentData()) == ("hi-IN", "en-IN")
+
+    window.show_page("Characters")
+    card = window.pages["Characters"].cards["tara"]
+    for language in offered:
+        card.change(language=language)
+        assert card.language.currentData() == language and card.voice.currentData() in window.voice.voices[language]
+    card.change(language="en-IN")
+    assert card.voice.currentText() == "ishita en social (woman)"
+    card.change(language="ml-IN")  # a project from before
+    assert card.language.currentText() == "Malayalam (no voice yet)" and card.voice.count() == 0
+
+
 def test_character_parts_and_import(qt, window, monkeypatch, tmp_path):
     window.show_page("Characters")
     card = window.pages["Characters"].cards["tara"]

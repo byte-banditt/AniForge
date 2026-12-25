@@ -140,7 +140,7 @@ def test_each_character_keeps_a_voice():
     assert voice_for(FakeSarvam, tara) == "mukul_hi_suspense"
     assert voice_for(FakeSarvam, {**tara, "language": "mr-IN"}) == "mukul_mr_stories"
     with pytest.raises(ValueError):
-        voice_for(FakeSarvam, {**tara, "language": "en-IN"})
+        voice_for(FakeSarvam, {**tara, "language": "ml-IN"})
 
 
 def test_the_first_voice_fits_the_body():

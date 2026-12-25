@@ -9,6 +9,7 @@ from .. import config
 from ..sarvam.budget import Ledger
 from ..sarvam.client import Sarvam
 from ..sarvam.voices import Flash, load_voice_model
+from ..shared.formats import LANGUAGES
 from ..shared import formats
 from .blender import Blender
 from .captions import draw_captions
@@ -134,6 +135,11 @@ class Window(QMainWindow):
             return load_voice_model(config.settings()["voice_model"])
         except (ValueError, KeyError, OSError):
             return Flash()
+
+    def languages(self):
+        """[(code, name)] that the voice model can speak. A story in another language would stop at its first voice."""
+        voices = self.voice_model().voices
+        return [(code, name) for code, name in LANGUAGES.items() if voices.get(code)]
 
     def sarvam(self):
         if not self._sarvam:
