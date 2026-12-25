@@ -1,5 +1,6 @@
 """Checks that the spoken words match the written line."""
 
+import re
 import unicodedata
 from difflib import SequenceMatcher
 
@@ -12,6 +13,15 @@ def words(text):
     text = unicodedata.normalize("NFC", text).casefold()
     kept = "".join(c if unicodedata.category(c)[0] in "LMN" else " " for c in text)
     return kept.split()
+
+
+def _consonants(kept):
+    """The consonants alone. Listeners spell vowels in several ways, but another consonant is another word: वार is a blow, बार is a time."""
+    text = " ".join(kept) + " "
+    text = re.sub("[ङञणनम]\u094d(?=[क-ह])", "\u0902", text)  # हिन्दी and हिंदी
+    text = re.sub("(?<=\\S)य(?=[\u0940\u0947])", "", text)  # गयी and गई, चाहिये and चाहिए
+    text = text.replace("\u0902य ", "\u0902 आहे ")  # Marathi: शिकवलंय is short for शिकवलं आहे
+    return re.sub("[^क-ह]", "", text)
 
 
 def compare(written, heard):
@@ -30,4 +40,4 @@ def compare(written, heard):
         if kind != "equal":
             missing += want[a:b]
             extra += got[c:d]
-    return {"score": round(score, 3), "missing": missing, "extra": extra, "ok": score >= 0.85 and not word_lost}
+    return {"score": round(score, 3), "missing": missing, "extra": extra, "ok": score >= 0.85 and not word_lost and _consonants(want) == _consonants(got)}

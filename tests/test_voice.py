@@ -2,6 +2,8 @@ import math
 import struct
 import wave
 
+import pytest
+
 from aniforge.voice.mouth import CLOSED, loudness, mouth_track, visemes
 from aniforge.voice.words import compare
 
@@ -67,3 +69,13 @@ def test_word_check():
     wrong = compare("मैं हार नहीं मानूँगी", "मैं हार मानूँगी")
     assert wrong["missing"] == ["नहीं"] and not wrong["ok"]
     assert compare("", "")["ok"] and not compare("तारा", "")["ok"]
+
+
+@pytest.mark.parametrize("written, heard, ok", [
+    ("ये आख़िरी वार है!", "ये आखरी वार है।", True), ("ये आख़िरी वार है!", "ये आखरी बार है।", False),  # the last blow, the last time
+    ("शाब्बास. आता तूच गुरू.", "शाब्बास, आता तूच गुरु।", True), ("शाब्बास. आता तूच गुरू.", "शाब्बास, आता तूच करू.", False),
+    ("मी तुला लढायला शिकवलंय!", "मी तुला लढायला शिकवलं आहे.", True), ("मुझे आज वही हिन्दी किताब चाहिये", "मुझे आज वही हिंदी किताब चाहिए", True),
+    ("वो कल शाम अपने घर गयी थी", "वो कल शाम अपने घर गई थी", True), ("Stop right there!", "stop right there", True),
+])
+def test_another_consonant_is_another_word(written, heard, ok):
+    assert compare(written, heard)["ok"] is ok

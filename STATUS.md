@@ -111,11 +111,17 @@ The pages are `local/voice_test/flash/listen_hi-IN.html` and `listen_mr-IN.html`
 
 | Item | Result |
 |---|---|
-| Voice auditions with Flash: 3 voices each for Tara and Rudra, one loud and one quiet line | Works, 12 of 12 had the right words. Open `local/audition/flash/index.html` and choose. Nobody has listened yet |
+| Voice auditions with Flash: 3 voices each for Tara and Rudra, one loud and one quiet line | Works, 12 of 12 had the right words. The Mac side's owner chose `ishita_hi_social` for Tara and `mukul_mr_stories` for Rudra on 25 December |
+| Words of the 8 film lines | Approved by a fluent Hindi and a fluent Marathi speaker, as the Mac side's owner reports |
+| Film voices with Flash | Works. Both voices were set on the Characters screen and the versions made on the Shots screen by a script that pressed the buttons. Three versions of each line, and Saaras heard the right words in all 24. The versions in use were chosen by measured loudness, pitch and length. **Nobody has listened to them yet:** `local/film_voices/listen.html` has all 24 |
+| Preview of the film with these voices | Works. All 8 lines start within a millisecond of their place, none is cut off, and the lips follow the voice |
+| Laugh in line 5, cough in line 6, whisper in line 2 | **Not in the voices.** Flash has no documented way to ask for a laugh or a cough, and its whisper is quiet normal speech |
 | Captions in the first cut | The same words as the lines, 8 of 8 |
 | Speech in the first cut | Ends inside its shot, 8 of 8 |
 | Loudness of the whisper in the first cut | -16.9 dB, about as loud as the sad line (-15.7). At full strength the test clips are near -22 dB, so raise the strength of shot 3 and listen |
 | Rain, hits and the final sound mix | Not started. The contract does not say who makes these sounds. Both sides must agree |
+
+**Problem found and fixed: the word check missed a wrong word.** It only counted how many letters differ. So "ये आख़िरी बार है" (this is the last time) passed for "ये आख़िरी वार है" (this is the final blow), and करू passed for गुरू. Another consonant now counts as another word, while spellings such as गयी and गई still match. Of all 30 film clips made so far, 6 had a wrong word and were replaced, 5 of them in line 7. That may be the voice, or Saaras may write the more common phrase, so a person should listen to line 7 first. The 12 auditions pass the new check too. What Saaras heard in the 64 clips of the voice test was not kept, so those must be checked again before the report.
 
 ## Trying to break the app
 
@@ -139,7 +145,8 @@ This was done by the same agent that wrote the app. G7 still needs a fresh revie
 - Both sides: agree to the new proposal for outfit names in `aniforge/blender/README.md`.
 - Both sides: write the first two proposals of `aniforge/blender/README.md` into `aniforge/shared/`. The Windows review supports both (caption pictures, lengths of the moves).
 - Owner: preview model ID, tags, voices and price in `preview.local.json`, and approval of further downloads (VRM add-on, moves).
-- Fluent speakers: approve the Hindi and Marathi film lines and the two test sentences.
+- Mac side's owner: listen to the film voices, line 7 first, and change the versions in use where another one is better.
+- Fluent speakers: approve the two test sentences of the voice test.
 - Listeners: three per language for the voice test.
 - Owner: choose the voices of Tara and Rudra.
 - Both sides: agree who makes rain, hits and the sound mix.
