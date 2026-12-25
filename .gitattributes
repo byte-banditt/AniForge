@@ -1,0 +1,4 @@
+# Mouth file bytes determine the file names and shot keys in the sample job.
+aniforge/shared/sample_project/mouth/*.json text eol=lf
+aniforge/shared/sample_job/mouth/*.json text eol=lf
+aniforge/shared/sample_job/job.json text eol=lf

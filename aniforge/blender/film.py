@@ -7,7 +7,7 @@ import aud
 import bpy
 import numpy as np
 
-from look import no_notes
+from look import no_notes, render_path
 
 RATE = 48000
 
@@ -46,7 +46,9 @@ def mix(job, folder, target):
         if shot["audio"]:
             voice = aud.Sound.file(str(folder / shot["audio"]["file"])).resample(RATE, 3).data().mean(1)
             start = round(speech(shot, job["fps"]) / job["fps"] * RATE)
-            voice = voice[:len(total) - start]
+            end = round((shot["first_frame"] + shot["frames"]) / job["fps"] * RATE)
+            if start < 0 or start + len(voice) > min(end, len(total)):
+                raise ValueError(f"{shot['id']}: the recorded line does not fit. Choose a shorter take or extend the shot.")
             total[start:start + len(voice)] += voice
     with wave.open(str(target), "wb") as file:
         file.setnchannels(1)
@@ -92,7 +94,7 @@ def make_film(job, folder, frames, target):
     video.audio_codec, video.audio_bitrate, video.audio_mixrate = "AAC", 192, RATE
     scene.render.use_sequencer, scene.render.use_file_extension = True, False
     part = target.with_name("film.part.mp4")
-    scene.render.filepath = str(part)
+    scene.render.filepath = render_path(part)
     bpy.ops.render.render(animation=True, scene=scene.name)
     bpy.data.scenes.remove(scene)
     part.replace(target)

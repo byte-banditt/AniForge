@@ -8,7 +8,7 @@ import bpy
 import numpy as np
 from mathutils import Matrix, Vector
 
-from look import no_notes, set_impact
+from look import no_notes, render_path, set_impact
 from moves import ATTACKS, MOVES, Part, freeze, sample, speak
 from people import Person
 from stage import FPS, Effects, camera_plan, courtyard, look_from, shake
@@ -109,7 +109,7 @@ class Studio:
         self.camera.matrix_world, self.camera.data.angle = look_from(view, Vector((0, 0, .93 * person.scale))), math.radians(34)
 
     def picture(self, path):
-        self.scene.render.filepath = str(path)
+        self.scene.render.filepath = render_path(path)
         bpy.ops.render.render(write_still=True)
 
 

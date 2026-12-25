@@ -214,6 +214,11 @@ def behind(camera, factor):
     return tree
 
 
+def render_path(path):
+    """Blender treats braces in render destinations as template expressions."""
+    return str(path).replace("{", "{{").replace("}", "}}")
+
+
 def no_notes(scene):
     """Blender hides the date, the render time and file names inside pictures and videos. Without them the same
     picture is the same file, and nothing private ends up in a published film."""

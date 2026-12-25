@@ -12,6 +12,7 @@ Turns a job folder into pictures and a film. The app starts it, and [CONTRACT.md
 | `stage.py` | Courtyard, 12 cameras, effects |
 | `look.py` | Two flat tones, outlines, impact frames |
 | `film.py` | Frames, voices and captions to `film.mp4` |
+| `probe_windows.py` | Regression checks for two real VRMs, voice length and literal output paths |
 
 ## How it works
 
@@ -24,9 +25,24 @@ Turns a job folder into pictures and a film. The app starts it, and [CONTRACT.md
 
 ## The characters are stand-ins
 
-The CC0 models of the plan are not downloaded, because nobody has approved that yet. The bodies here are built from simple shapes by our own code. All parts, sliders and colours of the character maker work with them.
+The maker builds stand-ins from simple shapes. Its parts, sliders and colours still use those shapes. Two approved [pixiv CC0 samples](../assets/pixiv/README.md) are available as complete imported characters for testing.
 
 Imported `.vrm` files are read with Blender's own glTF importer, so the VRM add-on is not needed. Hair and skirts with their own bones follow stiffly, without swinging.
+
+## Windows checks
+
+From the repository root with Blender 5.3.1 installed, run
+
+```powershell
+& 'C:\Program Files\Blender Foundation\Blender 5.3\blender.exe' --background --factory-startup --disable-autoexec --offline-mode --python-exit-code 1 --python aniforge/blender/probe_windows.py
+```
+
+Use native Windows Qt when drawing the caption pictures. On the test laptop,
+Qt's offscreen platform listed no fonts and rendered Hindi as boxes. The
+Windows platform found Nirmala UI. Switching the Qt platform and regenerating
+the caption images allowed Blender to reuse all three shots.
+
+See [Windows results and contract review](STATUS.md).
 
 ## For both people to agree
 

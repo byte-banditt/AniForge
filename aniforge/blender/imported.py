@@ -86,6 +86,7 @@ class Imported(Body):
         except (KeyError, IndexError, TypeError, AttributeError):
             raise ValueError(f"The character data in {path.name} is incomplete.") from None
         before = set(bpy.data.objects)
+        existing_images = set(bpy.data.images)
         with tempfile.TemporaryDirectory() as place:
             copy = Path(place) / "model.glb"
             write_glb(copy, content, rest)
@@ -109,7 +110,9 @@ class Imported(Body):
         eyes = [rest[eye] for eye in ("leftEye", "rightEye") if eye in rest]
         middle = eyes[0].lerp(eyes[-1], .5).z if eyes else rest["head"].z + .075 * rest["head"].z / 1.4
         self.head_centre = np.array((0, rest["head"].y - .02, middle))
-        self._paint(content, meshes)
+        # Blender suffixes duplicate names (.001 etc.) when two VRMs share a scene.
+        images = {image.name.split(".")[0]: image for image in bpy.data.images if image not in existing_images}
+        self._paint(content, meshes, images)
         self.shapes = {}
         for thing in meshes:
             if thing.data.shape_keys:
@@ -147,14 +150,14 @@ class Imported(Body):
                 bpy.data.objects.remove(thing)
         return meshes
 
-    def _paint(self, content, meshes):
+    def _paint(self, content, meshes, images):
         """The file's colours and pictures in our two flat tones."""
         painted = {}
         for number, material in enumerate(content.get("materials") or []):
             look = material.get("pbrMetallicRoughness") or {}
             colour, picture = look.get("baseColorFactor") or [1, 1, 1, 1], None
             try:
-                picture = bpy.data.images.get(f"vrm_i{content['textures'][look['baseColorTexture']['index']]['source']}")
+                picture = images.get(f"vrm_i{content['textures'][look['baseColorTexture']['index']]['source']}")
             except (KeyError, IndexError, TypeError):
                 pass
             clear = material.get("alphaMode", "OPAQUE") != "OPAQUE"
