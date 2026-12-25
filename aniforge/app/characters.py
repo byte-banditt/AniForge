@@ -3,9 +3,9 @@
 import shutil
 
 from PySide6.QtCore import Qt, QUrl
-from PySide6.QtGui import QColor, QPixmap
+from PySide6.QtGui import QColor
 from PySide6.QtMultimedia import QAudioOutput, QMediaPlayer
-from PySide6.QtWidgets import QCheckBox, QColorDialog, QFileDialog, QGridLayout, QHBoxLayout, QLineEdit, QMessageBox, QWidget
+from PySide6.QtWidgets import QCheckBox, QColorDialog, QFileDialog, QGridLayout, QHBoxLayout, QLineEdit, QMessageBox, QVBoxLayout, QWidget
 
 from .. import config
 from ..config import write_json
@@ -14,6 +14,7 @@ from ..shared.formats import CATALOGUE, DEFAULT_STYLE, LANGUAGES
 from ..shared.job import digest
 from ..voice.takes import voice_for
 from . import vrm
+from .scene import Poster, colour_of
 from .steps import without_look
 from .ui import Page, Panel, TextBox, button, choose, combo, form, label, offer, row, set_slider, slider
 
@@ -23,7 +24,6 @@ MENU = CATALOGUE["parts"]
 # The catalogue only says "Outfit 1" and "Hair sample, male". Better names for it are proposed in aniforge/blender/README.md.
 NAMES = {"outfit_1": "Short coat, high boots", "outfit_2": "Long wide coat", "outfit_3": "Sleeveless top, trousers", "outfit_4": "Loose jacket, low boots",
          "hair_female": "Long, with a fringe", "hair_male": "Short and spiky", "female": "Woman", "male": "Man"}
-PICTURE = 250
 
 
 def default_parts():
@@ -35,9 +35,15 @@ class Card(Panel):
     def __init__(self, page, character_id):
         super().__init__()
         self.page, self.app, self.id = page, page.app, character_id
-        self.picture = label("", "soft")
-        self.picture.setFixedHeight(PICTURE)
-        self.picture.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.box.setContentsMargins(0, 0, 0, 0)
+        self.box.setSpacing(0)
+        self.picture, below = Poster(), QWidget()
+        below.setObjectName("clear")  # otherwise it covers the round corners
+        self.box.addWidget(self.picture)
+        self.box.addWidget(below, 1)
+        self.box = QVBoxLayout(below)
+        self.box.setContentsMargins(16, 14, 16, 16)
+        self.box.setSpacing(10)
         self.name = QLineEdit()
         self.name.editingFinished.connect(lambda: self.name.text().strip() and self.change(name=self.name.text().strip()))
         self.language = combo([], lambda: self.change(language=self.language.currentData()))
@@ -54,12 +60,8 @@ class Card(Panel):
         self.choose = button("Make from this description", self.ask)
         self.load = button("Import...", self.import_file, tip="A character from a .vrm file whose licence allows your film")
         self.missing = label("", "soft")
-        middle = QHBoxLayout()
-        middle.addStretch(1)
-        middle.addWidget(self.redraw)
-        middle.addStretch(1)
-        self.add(self.picture)
-        self.box.addLayout(middle)
+        self.redraw_row = row(self.redraw)
+        self.add(self.redraw_row)
         self.box.addLayout(who)
         self.add(label("Look", "heading"), self.description, row(self.choose, self.load), self.missing, label("Voice", "heading"))
         self.box.addLayout(speech)
@@ -220,15 +222,11 @@ class Card(Panel):
             widget.setStyleSheet(f"background: {parts[name]}; color: {'white' if dark else 'black'};")
         path, busy = self.picture_path(), self.app.worker.busy
         shown = path if path and path.exists() else self.older_picture()
-        if shown:
-            picture = QPixmap(str(shown)).scaledToHeight(PICTURE * 2, Qt.TransformationMode.SmoothTransformation)
-            picture.setDevicePixelRatio(2)
-            self.picture.setPixmap(picture)
-        else:
-            self.picture.setPixmap(QPixmap())
-            self.picture.setText("No picture yet" if path else "No look yet" if character.get("description") else "Describe the character below")
+        voice = self.voice.currentText().split(" (")[0]
+        self.picture.put(shown, character["name"], ", ".join(filter(None, (LANGUAGES[spoken], voice))), colour_of(self.app.store.project, self.id),
+                         "No picture yet" if path else "No look yet" if character.get("description") else "Describe the character below")
         self.redraw.setText("Show the new look" if shown else "Draw a picture")
-        self.redraw.setVisible(path is not None and shown != path)
+        self.redraw_row.setVisible(path is not None and shown != path)
         for one in (self.choose, self.redraw, self.try_voice):
             one.setEnabled(not busy)
 

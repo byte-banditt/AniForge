@@ -19,6 +19,7 @@ from .characters import CharactersPage
 from .export import ExportPage
 from .idea import IdeaPage
 from .settings import SettingsPage
+from .scene import BurningButton, Wipe, calm
 from .shots import ShotsPage
 from .steps import done, next_step, problem_shot
 from .store import HOME, Store, recent
@@ -41,9 +42,10 @@ class Window(QMainWindow):
         self.pages = {"Idea": IdeaPage(self), "Characters": CharactersPage(self), "Shots": ShotsPage(self), "Export": ExportPage(self), "Settings": SettingsPage(self)}
         self.stack, self.tabs, side = QStackedWidget(), QButtonGroup(self), QVBoxLayout()
         side.setContentsMargins(12, 20, 12, 16)
-        side.setSpacing(4)
-        side.addWidget(label("AniForge", "heading"))
-        self.project_name, self.saved = label(), label("", "soft")
+        side.setSpacing(5)
+        side.addWidget(label("AniForge", "title"))
+        side.addSpacing(6)
+        self.project_name, self.saved = label("", "strong"), label("", "soft")
         side.addWidget(self.project_name)
         side.addWidget(self.saved)
         side.addSpacing(14)
@@ -64,12 +66,12 @@ class Window(QMainWindow):
         side.addWidget(self.credits)
         sidebar = QWidget()
         sidebar.setObjectName("sidebar")
-        sidebar.setFixedWidth(190)
+        sidebar.setFixedWidth(196)
         sidebar.setLayout(side)
 
-        # The bar at the bottom. Its red button always does the next step, whatever screen is open.
-        self.step_text, self.message, self.bar = label(), label("", "soft"), QProgressBar()
-        self.next_button, self.stop_button = button("", self.do_next, main=True), button("Stop", self.worker.stop)
+        # The bar at the bottom. Its burning button always does the next step, whatever screen is open.
+        self.step_text, self.message, self.bar, self._step = label("", "strong"), label("", "soft"), QProgressBar(), None
+        self.next_button, self.stop_button = BurningButton(self.do_next), button("Stop", self.worker.stop)
         self.bar.setTextVisible(False)
         self.bar.setFixedWidth(220)
         self.bar.setAccessibleName("Progress")
@@ -80,12 +82,13 @@ class Window(QMainWindow):
         footer = QFrame()
         footer.setObjectName("footer")
         foot = QHBoxLayout(footer)
-        foot.setContentsMargins(28, 12, 28, 12)
+        foot.setContentsMargins(28, 6, 18, 6)
         foot.setSpacing(14)
         foot.addLayout(words, 1)
         for widget in (self.bar, self.stop_button, self.next_button):
             foot.addWidget(widget)
-        footer.setMinimumHeight(64)
+        footer.setMinimumHeight(78)
+        self.wipe = Wipe(self.stack)
         right = QVBoxLayout()
         right.setContentsMargins(0, 0, 0, 0)
         right.setSpacing(0)
@@ -229,9 +232,10 @@ class Window(QMainWindow):
             job = store.build(mode, shots)
             draw_captions(job, store.job_folder)
             blender.run(store.job_folder, on_event=lambda e: tell(lambda e: event(e, job), e))
+            return job
 
-        def finished(_):
-            store.remember_made(mode, project, shots)
+        def finished(job):
+            store.remember_made(project, job)
             always()
             done()
             self.refresh()
@@ -269,7 +273,11 @@ class Window(QMainWindow):
         self.step_text.setText(step.text)
         self.step_text.setVisible(not busy)
         self.message.setVisible(bool(self.message.text()))
+        if self._step != (step.name, busy):  # something is over, and something new can be done
+            self._step = (step.name, busy)
+            self.next_button.flare()
         self.next_button.setText(step.button)
+        self.next_button.updateGeometry()
         # A button that would only open the screen that is open already is no help.
         self.next_button.setVisible(not busy and not (here and step.name in ("settings", "watch")))
         self.bar.setVisible(busy)
@@ -284,6 +292,11 @@ class Window(QMainWindow):
             tab.setToolTip({"done": "Done", "next": "The next step is here"}.get(state, ""))
 
     def show_page(self, name):
+        if self.isVisible() and self.stack.currentWidget() is not self.pages[name] and not calm():
+            self.wipe.hide()  # otherwise a stroke that is still moving would be part of the picture
+            old = self.stack.grab()
+            self.stack.setCurrentWidget(self.pages[name])
+            self.wipe.start(old)
         self.stack.setCurrentWidget(self.pages[name])
         self.buttons[name].setChecked(True)
         self.refresh()

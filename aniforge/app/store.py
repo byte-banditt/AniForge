@@ -225,9 +225,9 @@ class Store:
     def _marks(self):
         try:
             marks = json.loads((self.folder / "render/made.json").read_text(encoding="utf-8"))
-            return {kind: dict(marks[kind]) for kind in ("film", "stills")}
-        except (OSError, ValueError, KeyError, TypeError):
-            return {"film": {}, "stills": {}}
+            return {"film": dict(marks["film"]), "shots": {shot: {"mark": str(m["mark"]), "file": str(m["file"])} for shot, m in marks.get("shots", {}).items()}}
+        except (OSError, ValueError, KeyError, TypeError, AttributeError):
+            return {"film": {}, "shots": {}}
 
     @staticmethod
     def _mark(project, shot_id=None):
@@ -237,13 +237,14 @@ class Store:
         return digest([project["title"] if shot_id is None else "", project.get("style", formats.DEFAULT_STYLE), project["seed"], shots, lines,
                        [[c["id"], c["name"], c.get("source")] for c in project["characters"]]])[:16]
 
-    def remember_made(self, mode, project, shots=None):
+    def remember_made(self, project, job):
         """`project` is what Blender was given. The user may have gone on changing it since then."""
-        marks = self._marks()
-        if mode == "still":
-            marks["stills"] |= {s["id"]: self._mark(project, s["id"]) for s in project["shots"] if shots is None or s["id"] in shots}
-        else:
-            marks["film"][mode] = self._mark(project)
+        marks, out = self._marks(), f"{job['output']}/{job['mode']}"
+        for shot in job["shots"]:
+            place = f"{out}/{shot['id']}-{shot['key'][:10]}"
+            marks["shots"][shot["id"]] = {"mark": self._mark(project, shot["id"]), "file": f"{place}.png" if job["mode"] == "still" else f"{place}/{shot['frames'] // 2 + 1:04}.png"}
+        if job["mode"] != "still":
+            marks["film"][job["mode"]] = self._mark(project)
         write_json(self.job_folder / "made.json", marks)
 
     def film(self):
@@ -255,14 +256,23 @@ class Store:
         film = self.film()
         return film is not None and self._marks()["film"].get(film.parent.name) == self._mark(self.project)
 
-    def still_is_current(self, shot_id):
-        return self._marks()["stills"].get(shot_id) == self._mark(self.project, shot_id)
+    def picture(self, shot_id):
+        """(the last picture that was drawn of a shot or None, it shows the shot as it is now). The film counts too: its middle picture is taken."""
+        render = self.folder / "render" if self.folder else None
+        made = self._marks()["shots"].get(shot_id) if render else None
+        if made and (render / made["file"]).is_file() and (render / made["file"]).resolve().is_relative_to(render.resolve()):
+            return render / made["file"], made["mark"] == self._mark(self.project, shot_id)
+        if not render:
+            return None, False
+        films = [frames[len(frames) // 2] for frames in (sorted(f.glob("*.png")) for f in render.glob(f"out/*/{shot_id}-*/")) if frames]
+        return max([*render.glob(f"out/still/{shot_id}-*.png"), *films], key=lambda p: p.stat().st_mtime, default=None), self.film_is_current()
 
-    def still(self, shot_id):
-        """The newest still of a shot, or None. It may show an older version of the shot."""
-        folder = self.folder and self.folder / "render/out/still"
-        pictures = sorted(folder.glob(f"{shot_id}-*.png"), key=lambda p: p.stat().st_mtime) if folder and folder.is_dir() else []
-        return pictures[-1] if pictures else None
+
+def poster(folder):
+    """A picture for a film in a list, or None."""
+    folder = Path(folder)
+    found = [*folder.glob("render/out/still/*.png"), *folder.glob("render/out/*/*/0024.png"), *folder.glob("characters/*.png")]
+    return found[0] if found else None
 
 
 def _free_folder(home, title):

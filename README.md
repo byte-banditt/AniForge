@@ -30,12 +30,16 @@ Then open **Settings** in the app, save your API key and check that Blender was 
 
 ## Use
 
-The bar at the bottom always says what comes next. Its red button does it, whatever screen is open. So you can press only that button from an idea to a finished preview, and use the four screens to change things.
+The bar at the bottom always says what comes next. Its burning yellow button does it, whatever screen is open. So you can press only that button from an idea to a finished preview, and use the four screens to change things.
 
-1. **Idea.** Speak or type. Sarvam writes a script and a shot list.
+1. **Idea.** Speak or type, and choose one of six looks. Sarvam writes a script and a shot list.
 2. **Characters.** Make a character from its description, then change it by hand. Or import a `.vrm` file whose licence allows it. **Listen** speaks the character's first line with the chosen voice.
 3. **Shots.** Change words, direction, camera, moves and effects. You can also ask for a change, such as "make this shot angrier". You see it before it is applied.
-4. **Export.** Render a fast preview, then the final 1080p video. Watch it here and save it where you want.
+4. **Export.** Render a fast preview, then the final 1080p video. You see the pictures while Blender draws them. Watch the film here and save it where you want.
+
+Shots and Export show the film as a strip: pictures, voices and moves, each as long as it lasts. Click a shot to choose it, or use the arrow keys. Drag the end of a shot to change its length. The **Length** field does the same.
+
+If your system is set to show less motion, the app does not move by itself.
 
 **File > Open The Last Gate** opens our own film as an example. **File > Open recent** lists your films. They are saved automatically in `AniForge` in your home folder.
 

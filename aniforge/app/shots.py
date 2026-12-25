@@ -1,21 +1,21 @@
 """Screen 3: the storyboard. Every line and every shot can be changed here."""
 
-from PySide6.QtCore import QSignalBlocker, QSize, Qt, QUrl
-from PySide6.QtGui import QColor, QIcon, QPainter, QPixmap
+from PySide6.QtCore import QSignalBlocker, Qt, QUrl
+from PySide6.QtGui import QIcon
 from PySide6.QtMultimedia import QAudioOutput, QMediaPlayer
-from PySide6.QtWidgets import (QCheckBox, QDialog, QDialogButtonBox, QDoubleSpinBox, QGridLayout, QHBoxLayout, QLineEdit, QListWidget,
-                               QListWidgetItem, QVBoxLayout, QWidget)
+from PySide6.QtWidgets import QCheckBox, QDialog, QDialogButtonBox, QDoubleSpinBox, QGridLayout, QHBoxLayout, QLineEdit, QVBoxLayout, QWidget
 
 from ..sarvam import director
 from ..shared import formats
-from ..shared.formats import CATALOGUE, chosen_take, full_shot
+from ..shared.formats import CATALOGUE, full_shot
 from ..voice.takes import make_take, said
 from .idea import SpeakButton
+from .scene import Theatre
 from .steps import in_words
-from .ui import Page, Panel, TextBox, button, choose, combo, form, label, row, set_slider, slider
+from .timeline import Timeline, clips
+from .ui import ICONS, Page, Panel, TextBox, button, choose, combo, form, label, row, set_slider, slider
 
-THUMB = QSize(160, 90)
-BIG = 370  # width of the picture above the editor. The smallest window still has room for it
+INSPECTOR = 424  # width of the fields beside the picture
 
 
 def names(group):
@@ -55,52 +55,54 @@ def describe(project, shot, line):
 
 class ShotsPage(Page):
     def __init__(self, app):
-        super().__init__(app, "Shots")
+        super().__init__(app, None)
+        self.tools = row(button("Add a shot", self.add_shot), button("Delete", self.delete_shot, tip="Deletes the chosen shot. Undo brings it back"),
+                         button("Draw all pictures", lambda: self.stills(None), tip="Blender draws one picture for each shot. It takes a few seconds"))
+        title = label("Shots", "title", wrap=False)
+        self.outer.addWidget(row(title, self.tools, stretch=title))
         self.selected, self._filling = None, False
         self.problems = label("", "warning")
         self.outer.addWidget(self.problems)
         self.empty = label("The shots come from the script. Write one on the Idea screen first, or open a sample from the File menu.", "soft")
         self.outer.addWidget(self.empty)
 
-        self.list = QListWidget()
-        self.list.setIconSize(THUMB)
-        self.list.setMinimumWidth(300)
-        self.list.setMaximumWidth(400)
-        self.list.setWordWrap(True)
-        self.list.setSpacing(2)
-        self.list.setAccessibleName("Storyboard")
-        self.list.currentRowChanged.connect(self.pick)
-        side = QVBoxLayout()
-        side.addWidget(self.list)
-        side.addWidget(row(button("Add a shot", self.add_shot), button("Delete", self.delete_shot, tip="Deletes the chosen shot. Undo brings it back"),
-                           button("Draw all pictures", lambda: self.stills(None), tip="Blender draws one picture for each shot. It takes a few seconds")))
+        self.list = Timeline()
+        self.list.picked.connect(self.pick)
+        self.list.resized.connect(self.stretch)
+        self.list.opened.connect(self.play_from)
+        self.stage = Theatre()
+        self.stage.player.positionChanged.connect(self.follow)
+        self.stage.player.playbackStateChanged.connect(lambda _: self.show_playing())
+        self.old = label("", "soft")
+        self.watch = button("Play from here", self.play_or_pause, icon="play")
+        self.draw_one = button("Draw this shot", lambda: self.stills([self.selected]))
+        left = QVBoxLayout()
+        left.setSpacing(10)
+        left.addWidget(self.stage, 1)
+        left.addWidget(row(self.watch, self.draw_one, self.old, stretch=self.old))
         area, self.column = self.scrolling()
-        body = QHBoxLayout()
-        body.setSpacing(16)
-        body.addLayout(side, 2)
-        body.addWidget(area, 3)
+        area.setMinimumWidth(INSPECTOR)
+        top = QHBoxLayout()
+        top.setSpacing(16)
+        top.addLayout(left, 3)
+        top.addWidget(area, 2)
+        whole = QVBoxLayout()
+        whole.setContentsMargins(0, 0, 0, 0)
+        whole.setSpacing(12)
+        whole.addLayout(top, 1)
+        whole.addWidget(self.list)
         self.body = QWidget()
-        self.body.setLayout(body)
-        body.setContentsMargins(0, 0, 0, 0)
+        self.body.setLayout(whole)
         self.outer.addWidget(self.body, 1)
 
         self.player, self.output = QMediaPlayer(self), QAudioOutput(self)
         self.player.setAudioOutput(self.output)
-        self._still_panel()
         self._line_panel()
         self._ask_panel()
         self._picture_panel()
         self.column.addStretch(1)
 
     # --- building the editor ---
-
-    def _still_panel(self):
-        self.still_panel = Panel()
-        self.big, self.old = label("", "soft"), label("", "soft")
-        self.big.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self.draw_one = button("Draw this shot", lambda: self.stills([self.selected]))
-        self.still_panel.add(self.big, row(self.draw_one, self.old, stretch=self.old))
-        self.column.addWidget(self.still_panel)
 
     def _line_panel(self):
         self.line_panel = Panel("Line")
@@ -163,7 +165,7 @@ class ShotsPage(Page):
         for number, (key, text) in enumerate(names("effects")):
             self.effects[key] = QCheckBox(text)
             self.effects[key].clicked.connect(lambda _: self.push_shot())
-            grid.addWidget(self.effects[key], number // 3, number % 3)
+            grid.addWidget(self.effects[key], number // 2, number % 2)
         panel.box.addLayout(grid)
         self.column.addWidget(panel)
 
@@ -182,6 +184,7 @@ class ShotsPage(Page):
         shots = self.app.store.project["shots"]
         if 0 <= number < len(shots) and not self._filling:
             self.commit()
+            self.stage.player.pause()
             self.selected = shots[number]["id"]
             self.fill()
 
@@ -360,27 +363,16 @@ class ShotsPage(Page):
         shots, has = project["shots"], bool(project["shots"])
         self.empty.setVisible(not has)
         self.body.setVisible(has)
+        self.tools.setVisible(has)
         self.show_problems()
         if not has:
             return
         ids = [s["id"] for s in shots]
         if self.selected not in ids:
             self.selected = ids[0]
-        people = {c["id"]: c["name"] for c in project["characters"]}
         self._filling = True
         try:
-            self.list.clear()
-            for number, shot in enumerate(map(full_shot, shots), 1):
-                line = self.app.store.line(shot["line"]) if shot["line"] else None
-                if line:
-                    text = f"{people.get(line['who'], line['who'])}, {title_of('directions', line['direction']).lower()}\n{line['text']}"
-                    text += "" if chosen_take(line) else "\nNo voice yet"
-                else:
-                    text = "\n".join(f"{people.get(a['who'], a['who'])}: {title_of('moves', a['move']).lower()}" for a in shot["actions"][:3]) or "Nobody moves"
-                item = QListWidgetItem(self.thumb(shot), f"{number}.  {round(shot['seconds'], 1):g} s\n{text}")
-                item.setData(Qt.ItemDataRole.UserRole, shot["id"])
-                self.list.addItem(item)
-            self.list.setCurrentRow(ids.index(self.selected))
+            self.list.put(clips(self.app.store), ids.index(self.selected))
         finally:
             self._filling = False
         self.fill()
@@ -389,21 +381,6 @@ class ShotsPage(Page):
         problems = self.app.store.problems()
         self.problems.setVisible(bool(problems))
         self.problems.setText("Before this film can be rendered:\n" + "\n".join(f"\u2022 {in_words(self.app.store.project, p)}" for p in problems[:6]) + (f"\nand {len(problems) - 6} more" if len(problems) > 6 else ""))
-
-    def thumb(self, shot):
-        still = self.app.store.still(shot["id"])
-        picture = QPixmap(str(still)) if still else QPixmap()
-        if picture.isNull():
-            picture = QPixmap(THUMB)
-            picture.fill(QColor("#2a2e39"))
-            painter = QPainter(picture)
-            painter.setPen(QColor("#a3a6b1"))
-            painter.drawText(picture.rect(), Qt.AlignmentFlag.AlignCenter, title_of("cameras", shot["camera"]))
-            painter.end()
-        picture = picture.scaled(THUMB, Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.SmoothTransformation)
-        icon = QIcon(picture)
-        icon.addPixmap(picture, QIcon.Mode.Selected)  # otherwise Qt tints the selected picture blue
-        return icon
 
     def fill(self):
         shot, line, project = self.shot, self.line, self.app.store.project
@@ -437,23 +414,51 @@ class ShotsPage(Page):
         self.make.setEnabled(not self.app.worker.busy)
         self.propose.setEnabled(not self.app.worker.busy)
 
+    # --- the picture, or the film itself when it is up to date ---
+
+    def start_of(self, shot_id):
+        """Where a shot starts in the film, in milliseconds."""
+        shots = self.app.store.project["shots"]
+        return round(1000 * sum(s["seconds"] for s in shots[:[s["id"] for s in shots].index(shot_id)]))
+
     def _fill_still(self, shot):
-        still = self.app.store.still(shot["id"])
-        picture = QPixmap(str(still)) if still else QPixmap()
-        if picture.isNull():
-            self.big.setPixmap(QPixmap())
-            self.big.setText("No picture of this shot yet")
-            self.big.setFixedHeight(60)
-        else:
-            wide = BIG * self.devicePixelRatioF()
-            picture = picture.scaledToWidth(round(wide), Qt.TransformationMode.SmoothTransformation)
-            picture.setDevicePixelRatio(self.devicePixelRatioF())
-            self.big.setPixmap(picture)
-            self.big.setFixedHeight(round(picture.deviceIndependentSize().height()))
-        fresh = still is not None and self.app.store.still_is_current(shot["id"])
-        self.draw_one.setText("Draw this shot" if picture.isNull() else "Draw it again")
+        picture, fresh = self.app.store.picture(shot["id"])
+        ready = self.app.store.film_is_current() and not self.app.worker.busy
+        if not (ready and self.stage.playing):
+            self.stage.put(picture, "" if picture else "No picture of this shot yet")
+            self.list.play_head(None)
+        self.watch.setVisible(ready)
+        self.draw_one.setText("Draw it again" if picture else "Draw this shot")
+        self.draw_one.setVisible(not fresh)
         self.draw_one.setEnabled(not self.app.worker.busy)
-        self.old.setText("" if picture.isNull() else "This picture is up to date." if fresh else "This picture is older than your last change.")
+        self.old.setText("" if fresh or not picture else "This picture is older than your last change.")
+
+    def play_from(self, number):
+        if self.watch.isVisible():
+            self.list.setCurrentRow(number)
+            self.stage.load(self.app.store.film(), self.start_of(self.selected))
+            self.stage.player.play()
+
+    def play_or_pause(self):
+        self.stage.player.pause() if self.stage.playing else self.play_from(self.list.currentRow())
+
+    def show_playing(self):
+        self.watch.setText("Pause" if self.stage.playing else "Play from here")
+        self.watch.setIcon(QIcon(str(ICONS / ("pause.svg" if self.stage.playing else "play.svg"))))
+
+    def follow(self, milliseconds):
+        if self.stage.film:
+            self.list.play_head(milliseconds / 1000)
+
+    def hideEvent(self, event):
+        super().hideEvent(event)
+        self.stage.player.pause()
+
+    def stretch(self, number, seconds):
+        """The end of a shot was dragged on the film strip."""
+        self.commit()
+        self.selected = self.app.store.project["shots"][number]["id"]
+        self.after(self.app.store.change_shot(self.selected, seconds=seconds))
 
     def _fill_actions(self, shot, project):
         _clear(self.actions)
@@ -470,7 +475,11 @@ class ShotsPage(Page):
             start.valueChanged.connect(lambda value, n=number: self.move_action(n, round(value, 4)))
             for widget, name in ((who, "Who"), (move, "Move"), (start, "Start")):
                 widget.setAccessibleName(f"{name}, action {number + 1}")
-            self.actions.addWidget(row(who, move, start, button("Remove", lambda n=number: self.remove_action(n)), stretch=move))
+            start.setMaximumWidth(92)
+            remove = button("\u00d7", lambda n=number: self.remove_action(n), tip="Remove this move")
+            remove.setAccessibleName(f"Remove action {number + 1}")
+            remove.setFixedWidth(36)
+            self.actions.addWidget(row(who, move, start, remove, stretch=move))
 
     def _fill_takes(self, line):
         _clear(self.takes)

@@ -1,37 +1,47 @@
 """The look of the app and the small building blocks the screens share."""
 
+import re
 from pathlib import Path
 
 from PySide6.QtCore import QPointF, QRectF, QSignalBlocker, Qt, Signal
 from PySide6.QtGui import QColor, QIcon, QPainter, QPen, QPixmap
 from PySide6.QtWidgets import QComboBox, QFormLayout, QFrame, QHBoxLayout, QLabel, QPlainTextEdit, QPushButton, QScrollArea, QSlider, QVBoxLayout, QWidget
 
+from . import scene
+
 STYLE = """
 * { font-size: 14px; }
-QWidget { background: #17191f; color: #e9e7e2; }
+QWidget { background: NIGHT; color: TEXT; }
 QLabel, QCheckBox { background: transparent; }
-QLabel[role=title] { font-size: 24px; font-weight: 600; }
-QLabel[role=heading] { font-size: 16px; font-weight: 600; }
+QLabel[role=title] { font-family: DISPLAY; font-size: 34px; font-weight: 800; }
+QLabel[role=hero] { font-family: DISPLAY; font-size: 50px; font-weight: 900; }
+QLabel[role=heading] { font-family: DISPLAY; font-size: 20px; font-weight: 700; }
 QLabel[role=strong] { font-size: 15px; }
-QLabel[role=soft] { color: #a3a6b1; }
-QLabel[role=warning] { color: #ffb86b; }
-QLabel[role=good] { color: #8fd19e; }
-QFrame[role=panel] { background: #1f222a; border-radius: 10px; }
-QFrame[role=panel] QWidget { background: #1f222a; }
-#sidebar, #sidebar QWidget { background: #111318; }
-#sidebar QPushButton { text-align: left; padding: 9px 10px; border: none; border-radius: 8px; background: transparent; }
-#sidebar QPushButton:hover { background: #1f222a; }
-#sidebar QPushButton:checked { background: #2a2e39; font-weight: 600; }
+QLabel[role=soft] { color: SOFT; }
+QLabel[role=warning] { color: #ffab70; }
+QLabel[role=good] { color: #8fe0a8; }
+QFrame[role=panel] { background: PANEL; border-radius: 12px; }
+QFrame[role=panel] QWidget { background: PANEL; }
+#sidebar, #sidebar QWidget { background: RAIL; }
+#sidebar QPushButton { text-align: left; padding: 11px 12px; border: 1px solid transparent; border-radius: 8px; background: transparent; }
+#sidebar QPushButton:hover { background: PANEL; }
+#sidebar QPushButton:checked { background: FIELD; font-weight: 600; }
+#sidebar QPushButton:focus { border-color: SOFT; }
+#hero, #hero QWidget { background: transparent; }
+#hero QPlainTextEdit { background: rgba(10, 12, 20, 0.82); border: 1px solid #59617f; border-radius: 10px; font-size: 17px; padding: 10px 14px; }
+#hero QPlainTextEdit:focus { border: 1px solid LANTERN; }
+#hero QPushButton { background: rgba(36, 40, 56, 0.92); border: 1px solid #59617f; }
+#hero QPushButton:hover { background: #2f3449; }
 QPushButton, QComboBox, QLineEdit, QPlainTextEdit, QDoubleSpinBox, QSpinBox {
-  background: #282c36; border: 1px solid #3a3f4c; border-radius: 7px; padding: 6px 10px; min-height: 20px; }
+  background: FIELD; border: 1px solid EDGE; border-radius: 8px; padding: 6px 11px; min-height: 20px; selection-background-color: LANTERN; selection-color: INK; }
 QFrame[role=panel] QPushButton, QFrame[role=panel] QComboBox, QFrame[role=panel] QLineEdit, QFrame[role=panel] QPlainTextEdit,
-QFrame[role=panel] QDoubleSpinBox, QFrame[role=panel] QSpinBox { background: #282c36; }
-QPushButton:hover { background: #333846; }
-QPushButton:disabled, QComboBox:disabled { color: #747884; background: #20232b; }
-QPushButton[role=main], QFrame[role=panel] QPushButton[role=main] { background: #c93a4e; border-color: #c93a4e; color: white; font-weight: 600; }
-QPushButton[role=main]:hover { background: #d94c60; }
-QPushButton[role=main]:disabled, QFrame[role=panel] QPushButton[role=main]:disabled { background: #4a2a31; border-color: #4a2a31; color: #a98d92; }
-QPushButton:focus, QComboBox:focus, QLineEdit:focus, QPlainTextEdit:focus, QDoubleSpinBox:focus, QSpinBox:focus, QListWidget:focus { border: 1px solid #f08a99; }
+QFrame[role=panel] QDoubleSpinBox, QFrame[role=panel] QSpinBox { background: FIELD; }
+QPushButton:hover, QFrame[role=panel] QPushButton:hover { background: #2f3449; border-color: #59617f; }
+QPushButton:pressed, QFrame[role=panel] QPushButton:pressed { background: RAIL; }
+QPushButton:disabled, QComboBox:disabled, QFrame[role=panel] QPushButton:disabled { color: #7d839a; background: #1d2030; border-color: #2a2f42; }
+QPushButton[role=main] { background: LANTERN; border-color: LANTERN; color: INK; font-weight: 600; }
+QPushButton[role=main]:hover { background: #fff0a0; }
+QPushButton:focus, QComboBox:focus, QLineEdit:focus, QPlainTextEdit:focus, QDoubleSpinBox:focus, QSpinBox:focus { border: 1px solid LANTERN; }
 QComboBox::drop-down { border: none; width: 28px; }
 QComboBox::down-arrow { image: url(ICONS/down.svg); width: 12px; height: 12px; }
 QAbstractSpinBox { padding-right: 26px; max-height: 20px; }
@@ -40,41 +50,43 @@ QAbstractSpinBox::up-button { subcontrol-position: top right; margin-top: 2px; }
 QAbstractSpinBox::down-button { subcontrol-position: bottom right; margin-bottom: 2px; }
 QAbstractSpinBox::up-arrow { image: url(ICONS/up.svg); width: 10px; height: 10px; }
 QAbstractSpinBox::down-arrow { image: url(ICONS/down.svg); width: 10px; height: 10px; }
-#footer { background: #1f222a; border-top: 1px solid #2f333e; }
+#clear { background: transparent; }
+#footer { background: RAIL; border-top: 1px solid FIELD; }
 #footer QWidget { background: transparent; }
-#footer QPushButton { background: #282c36; padding: 8px 16px; }
-#footer QPushButton:hover { background: #333846; }
-#footer QPushButton[role=main] { background: #c93a4e; }
-#footer QPushButton[role=main]:hover { background: #d94c60; }
-#footer QProgressBar { background: #282c36; }
-QMenu { border: 1px solid #3a3f4c; padding: 4px; }
+#footer QPushButton { background: FIELD; padding: 8px 16px; }
+#footer QPushButton:hover { background: #2f3449; }
+#footer QProgressBar { background: FIELD; }
+QMenuBar { background: RAIL; }
+QMenuBar::item { background: transparent; padding: 4px 10px; }
+QMenuBar::item:selected { background: FIELD; }
+QMenu { border: 1px solid EDGE; padding: 4px; }
 QMenu::item { padding: 6px 20px; border-radius: 5px; }
-QMenu::item:selected { background: #2a2e39; }
-QMenu::item:disabled { color: #747884; }
-QToolTip { background: #282c36; color: #e9e7e2; border: 1px solid #3a3f4c; padding: 4px; }
-QComboBox QAbstractItemView { background: #282c36; selection-background-color: #c93a4e; }
+QMenu::item:selected { background: FIELD; }
+QMenu::item:disabled { color: #7d839a; }
+QToolTip { background: FIELD; color: TEXT; border: 1px solid EDGE; padding: 4px; }
+QComboBox QAbstractItemView { background: FIELD; selection-background-color: LANTERN; selection-color: INK; }
 QPlainTextEdit[role=speech] { font-size: 19px; }
-QListWidget { background: #111318; border: 1px solid #111318; border-radius: 10px; padding: 4px; }
-QListWidget::item { border-radius: 8px; padding: 6px; }
-QListWidget::item:selected { background: #2a2e39; color: #ffffff; border: 1px solid #c93a4e; }
-QProgressBar { background: #282c36; border: none; border-radius: 4px; max-height: 8px; }
-QProgressBar::chunk { background: #c93a4e; border-radius: 4px; }
+QProgressBar { background: FIELD; border: none; border-radius: 4px; max-height: 8px; }
+QProgressBar::chunk { background: LANTERN; border-radius: 4px; }
 QScrollArea { border: none; }
 QScrollBar:vertical { background: transparent; width: 10px; margin: 0; }
-QScrollBar::handle:vertical { background: #3a3f4c; border-radius: 5px; min-height: 36px; }
-QScrollBar::handle:vertical:hover { background: #565c6c; }
+QScrollBar::handle:vertical { background: EDGE; border-radius: 5px; min-height: 36px; }
+QScrollBar::handle:vertical:hover { background: #59617f; }
 QScrollBar::add-line, QScrollBar::sub-line { height: 0; border: none; }
 QScrollBar::add-page, QScrollBar::sub-page { background: transparent; }
 QCheckBox { spacing: 8px; padding: 3px; border: 1px solid transparent; border-radius: 6px; }
-QCheckBox:focus { border-color: #f08a99; }
-QCheckBox::indicator { width: 16px; height: 16px; border: 1px solid #7d8291; border-radius: 4px; background: #282c36; }
-QCheckBox::indicator:checked { background: #c93a4e; border-color: #c93a4e; image: url(ICONS/check.svg); }
-QSlider::groove:horizontal { height: 4px; background: #3a3f4c; border-radius: 2px; }
-QSlider::handle:horizontal { width: 16px; margin: -6px 0; border-radius: 8px; background: #e9e7e2; }
+QCheckBox:focus { border-color: LANTERN; }
+QCheckBox::indicator { width: 16px; height: 16px; border: 1px solid #7d839a; border-radius: 4px; background: FIELD; }
+QCheckBox::indicator:checked { background: LANTERN; border-color: LANTERN; image: url(ICONS/check.svg); }
+QSlider::groove:horizontal { height: 4px; background: EDGE; border-radius: 2px; }
+QSlider::sub-page:horizontal { background: LANTERN; border-radius: 2px; }
+QSlider::handle:horizontal { width: 16px; margin: -6px 0; border-radius: 8px; background: TEXT; }
 """
 
-
-STYLE = STYLE.replace("ICONS", Path(__file__).parent.as_posix())
+ICONS = Path(__file__).parent
+for word, value in {"DISPLAY": ", ".join(f'"{name}"' for name in scene.DISPLAY), "ICONS": ICONS.as_posix(),
+                    **{name: getattr(scene, name) for name in ("NIGHT", "RAIL", "PANEL", "FIELD", "EDGE", "TEXT", "SOFT", "LANTERN", "INK")}}.items():
+    STYLE = re.sub(rf"\b{word}\b", lambda _, value=value: value, STYLE)
 LINE = 34  # height of one field, and of the label beside it
 
 
@@ -83,7 +95,11 @@ class Form(QFormLayout):
 
     def __init__(self):
         super().__init__()
+        # Said in full, because a Mac centres the rows and keeps the fields small by itself.
         self.setLabelAlignment(Qt.AlignmentFlag.AlignLeft)
+        self.setFormAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignTop)
+        self.setFieldGrowthPolicy(QFormLayout.FieldGrowthPolicy.AllNonFixedFieldsGrow)
+        self.setRowWrapPolicy(QFormLayout.RowWrapPolicy.DontWrapRows)
         self.setHorizontalSpacing(14)
         self.setVerticalSpacing(8)
 
@@ -99,12 +115,12 @@ def form():
 
 
 def step_icon(number, state):
-    """The number of a screen in a circle: a tick when it is done, red when it is next."""
+    """The number of a screen in a circle: a tick when it is done, lit when it is next."""
     size = 22
     picture = QPixmap(size * 2, size * 2)
     picture.setDevicePixelRatio(2)
     picture.fill(Qt.GlobalColor.transparent)
-    ring, inside, ink = {"done": ("#3f7d53", "#28402f", "#8fd19e"), "next": ("#c93a4e", "#c93a4e", "#ffffff")}.get(state, ("#565c6c", "#111318", "#a3a6b1"))
+    ring, inside, ink = {"done": ("#4d9468", "#1d3529", "#8fe0a8"), "next": (scene.LANTERN, scene.LANTERN, scene.INK)}.get(state, ("#59617f", scene.RAIL, scene.SOFT))
     painter = QPainter(picture)
     painter.setRenderHint(QPainter.RenderHint.Antialiasing)
     painter.setPen(QPen(QColor(ring), 1.4))
@@ -132,8 +148,10 @@ def label(text="", role=None, wrap=True):
     return made
 
 
-def button(text, clicked, main=False, tip=None):
+def button(text, clicked, main=False, tip=None, icon=None):
     made = QPushButton(text)
+    if icon:
+        made.setIcon(QIcon(str(ICONS / f"{icon}.svg")))
     made.clicked.connect(lambda: clicked())
     if main:
         made.setProperty("role", "main")
@@ -248,7 +266,8 @@ class Page(QWidget):
         outer = QVBoxLayout(self)
         outer.setContentsMargins(28, 24, 28, 20)
         outer.setSpacing(14)
-        outer.addWidget(label(title, "title"))
+        if title:
+            outer.addWidget(label(title, "title"))
         self.outer = outer
 
     def scrolling(self):

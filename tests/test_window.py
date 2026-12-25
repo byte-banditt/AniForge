@@ -9,11 +9,14 @@ import time
 import pytest
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+from PySide6.QtCore import QPoint, Qt  # noqa: E402
+from PySide6.QtTest import QTest  # noqa: E402
 from PySide6.QtWidgets import QApplication, QMessageBox, QScrollArea  # noqa: E402
 
 from aniforge import config  # noqa: E402
 from aniforge.app import blender as launcher  # noqa: E402
 from aniforge.app import recorder  # noqa: E402
+from aniforge.app.scene import ART  # noqa: E402
 from aniforge.app.store import Store  # noqa: E402
 from aniforge.app.ui import choose  # noqa: E402
 from aniforge.app.window import SAMPLES, Window  # noqa: E402
@@ -163,9 +166,8 @@ def test_idea_to_script(qt, window, monkeypatch):
     wait(qt, window)
     assert window.store.project["title"] == "The Last Gate" and window.store.problems() == [] and "एक लड़ाई" in window.store.project["idea"]
     assert window.store.project["characters"][0]["source"]  # Tara keeps the look she already had
-    assert window.store.project["style"] == "retro" and page.style.currentText() == "Dark 90s"
-    page.style.setCurrentIndex(page.style.findData("pastel"))
-    page.restyle()
+    assert window.store.project["style"] == "retro" and page.style.value() == "retro"
+    page.style.cards["pastel"].click()
     assert window.store.project["style"] == "pastel" and window.store.problems() == []
 
     def fails(*a):
@@ -230,7 +232,7 @@ def test_the_real_renderer_from_the_real_window(qt, window, monkeypatch):
     page = shots(window, "shot_08")
     page.stills(["shot_08"])
     wait(qt, window, 40)
-    assert page.big.pixmap().deviceIndependentSize().height() == page.big.height() > 150  # the whole picture, not a strip of it
+    assert not page.stage.picture.isNull() and page.stage.text == "" and window.store.picture("shot_08")[1] and page.draw_one.isHidden()
     window.show_page("Characters")
     card = window.pages["Characters"].cards["tara"]
     card.draw()
@@ -417,3 +419,85 @@ def test_nothing_is_cut_off_in_the_smallest_window(qt, window):
             qt.processEvents()
             for area in page.findChildren(QScrollArea):
                 assert area.widget().minimumSizeHint().width() <= area.viewport().width(), (name, row)
+
+
+def test_the_film_strip_does_what_the_fields_do(qt, window):
+    window.open_example()
+    page = shots(window, "shot_01")
+    strip, shown = page.list, window.store.project["shots"]
+    window.show()
+    qt.processEvents()
+    QTest.keyClick(strip, Qt.Key.Key_Right)
+    assert page.selected == "shot_02" and "Rudra" in strip.accessibleName()
+    left, wide = strip.edges()[3]
+    QTest.mouseClick(strip, Qt.MouseButton.LeftButton, pos=QPoint(round(left + wide / 2), 40))
+    assert page.selected == "shot_04"
+    end, scale = QPoint(round(left + wide), 40), wide / shown[3]["seconds"]
+    QTest.mousePress(strip, Qt.MouseButton.LeftButton, pos=end)
+    QTest.mouseMove(strip, end + QPoint(round(scale), 0))
+    QTest.mouseRelease(strip, Qt.MouseButton.LeftButton, pos=end + QPoint(round(scale), 0))
+    assert window.store.project["shots"][3]["seconds"] == pytest.approx(shown[3]["seconds"] + 1, abs=0.13) and page.seconds.value() > shown[3]["seconds"]
+    window.step(window.store.undo)
+    assert window.store.project["shots"] == shown
+    QTest.mousePress(strip, Qt.MouseButton.LeftButton, pos=end)
+    QTest.mouseMove(strip, end - QPoint(5000, 0))
+    QTest.mouseRelease(strip, Qt.MouseButton.LeftButton, pos=end - QPoint(5000, 0))
+    assert window.store.project["shots"][3]["seconds"] == formats.MIN_SHOT  # never shorter than the renderer can draw
+
+
+def test_the_film_strip_survives_a_broken_voice_and_a_missing_picture(qt, window):
+    folder = window.store.place()
+    line = next(l for l in window.store.project["lines"] if l.get("take"))
+    for take in line["takes"]:
+        (folder / take["file"]).write_bytes(b"this is not sound")
+    page = shots(window, next(s["id"] for s in window.store.project["shots"] if s.get("line") == line["id"]))
+    window.show()
+    page.refresh()
+    assert not page.list.grab().isNull() and len(page.list.clips) == len(window.store.project["shots"]) and window.failures == []
+
+
+def test_a_picture_of_a_shot_comes_from_the_newest_drawing(window):
+    store = window.store
+    store.place()
+    still = store.job_folder / "out/still/shot_03-aaaaaaaaaa.png"
+    still.parent.mkdir(parents=True)
+    still.write_bytes(b"")
+    assert store.picture("shot_03") == (still, False) and store.picture("shot_08") == (None, False)
+    frames = store.job_folder / "out/preview/shot_03-bbbbbbbbbb"
+    frames.mkdir(parents=True)
+    for number in (1, 2, 3):
+        (frames / f"{number:04}.png").write_bytes(b"")
+    store.remember_made(store.project, {"mode": "preview", "output": "out", "shots": [{"id": "shot_03", "key": "b" * 20, "frames": 3}]})
+    assert store.picture("shot_03") == (frames / "0002.png", True)
+    store.change_shot("shot_03", seconds=2.0)
+    assert store.picture("shot_03") == (frames / "0002.png", False)
+
+
+def test_nothing_moves_when_the_system_asks_for_less_motion(qt, window, monkeypatch):
+    for name in ("scene", "window"):
+        monkeypatch.setattr(f"aniforge.app.{name}.calm", lambda: True)
+    window.open_store(lambda: Store(home=window.home))
+    window.show()
+    window.next_button.timer.stop()
+    window.show_page("Characters")
+    window.show_page("Idea")
+    qt.processEvents()
+    window.next_button.flare()
+    assert window.wipe.isHidden() and not window.next_button.timer.isActive() and not window.pages["Idea"].hero.playing
+
+
+def test_a_finished_film_starts_and_a_refresh_does_not_stop_it(qt, window):
+    window.store.place()
+    film = window.store.job_folder / "out/preview/film.mp4"
+    film.parent.mkdir(parents=True)
+    film.write_bytes((ART / "trailer.mp4").read_bytes())
+    page = window.pages["Export"]
+    page.show_film("preview")
+    window.refresh()  # comes right after a render, before the film is open
+    end = time.time() + 10
+    while page.player.position() < 200 and time.time() < end:
+        qt.processEvents()
+        time.sleep(0.005)
+    assert page.stage.playing and page.player.position() >= 200 and page.strip.head > 0
+    page.play_or_pause()
+    assert not page.stage.playing and window.failures == []

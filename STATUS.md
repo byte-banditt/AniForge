@@ -136,7 +136,7 @@ Walked through as a new user on 25 December, with pictures of every screen. No s
 
 | Part | Result |
 |---|---|
-| One next step | A bar at the bottom of every screen names the next step, and its red button does it. Tested by pressing only this button: with the real Sarvam from a new idea to all 5 voices (16 seconds of waiting), and with the real Blender from a copy of a real project to a finished 23-second preview (95 seconds) |
+| One next step | A bar at the bottom of every screen names the next step, and its button does it. Tested by pressing only this button: with the real Sarvam from a new idea to all 5 voices (16 seconds of waiting), and with the real Blender from a copy of a real project to a finished 23-second preview (95 seconds) |
 | Reasons | A blocked video names every reason in words: "Shot 4 is too short for the line of Aarav", not `shot_04`. The button makes the shot longer |
 | Characters | One button makes all characters and draws them. Voices have readable names and can be heard before they are used |
 | Finished film | Still there after a restart. It can be moved through, saved elsewhere, and says when it is older than the last change |
@@ -144,6 +144,10 @@ Walked through as a new user on 25 December, with pictures of every screen. No s
 | **Fixed: the idea of one film replaced the idea of another** | Open film A, look at the Idea screen, go to another screen, open film B, close the app: film B then had the idea text of film A. Only this text was affected, not the script. The bug was in the pushed version before this one |
 | **Fixed: two people in one description** | In that run 105B wrote the second man into the description of the first, and the note about missing parts then listed things that were there. Only the first person is kept now. Four of four answers after that named just the age as missing, which is right |
 | **Fixed: tests saved into the user's film folder** | "New project" always used `~/AniForge`, also when the app was started with another folder. So test runs on this Mac left 7 films there. They were moved out, and a test now fails if it saves there |
+| New look, 25 December | Dark, in the colours of our film. Our own film runs on the first screen, looks are chosen by picture, characters are shown as posters, and Shots and Export share a film strip. The design rules come from the skill `ui-ux-pro-max`, which is not part of this repository. No fonts or pictures from others were added: the trailer and pictures in `aniforge/app/art/` (3.6 MB) are our own renders of The Last Gate |
+| Live pictures while Blender draws | Works with the real Blender: a 23-second preview in 95 seconds, and 29 seconds after one shot was made longer on the strip. The finished film then starts by itself |
+| Speed | The window opens in 0.5 seconds. A redraw of a whole screen takes under 11 ms, a frame 3 ms. The trailer uses about a quarter of one processor core and stops when another screen or app is in front. Measured without a screen on the Mac |
+| Less motion | The system setting is respected on the Mac and on Windows. The Mac part was tried with a test, not by changing the setting |
 | Not tested | On Windows, and by a person who has not seen the app |
 
 ## Trying to break the app
