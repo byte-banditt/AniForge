@@ -80,7 +80,7 @@ def test_every_screen_opens_with_and_without_a_project(qt, window):
         for name in window.pages:
             window.show_page(name)
             qt.processEvents()
-        window.open_store(Store)
+        window.new_project()
     assert window.failures == [] and window.store.folder is None  # looking around creates no files
 
 
@@ -325,7 +325,7 @@ def test_the_red_button_leads_from_an_idea_to_the_voices(qt, window, monkeypatch
               "characters": [{**c, "description": "A guard", "source": None} for c in film["characters"]]}
     monkeypatch.setattr(director, "write_script", lambda *a: script)
     monkeypatch.setattr(director, "choose_parts", lambda *a: {"parts": parts, "not_available": []})
-    window.open_store(Store)
+    window.new_project()
     window.do_next()
     assert "Describe the scene" in window.message.text() and not window.worker.busy  # nothing written yet
     window.pages["Idea"].text.show_text("A guard and her teacher")
@@ -341,6 +341,7 @@ def test_the_red_button_leads_from_an_idea_to_the_voices(qt, window, monkeypatch
     assert window.store.problems() == []
     assert seen == ["script", "characters", "voices", "settings"] and window.failures == []  # Blender is missing here
     assert window.next_step().text.startswith("Blender") and window.store.lines_without_voice() == []
+    assert window.store.folder.parent == window.home  # not the folder with the real films of this computer
 
 
 def test_a_shot_that_is_too_short_is_said_in_words_and_fixed_by_the_button(qt, window):
@@ -399,7 +400,7 @@ def test_recent_films_and_the_title(qt, window, tmp_path):
     page.rename()
     (tmp_path / "home/broken").mkdir()
     (tmp_path / "home/broken/project.json").write_text("{")
-    window.open_store(Store)
+    window.new_project()
     assert window.recent() == [("Two Friends", first)] and not page.others.isHidden()
     window.fill_recent()
     window.recent_menu.actions()[0].trigger()

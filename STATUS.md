@@ -143,6 +143,7 @@ Walked through as a new user on 25 December, with pictures of every screen. No s
 | Smallest window, 1090 × 640 | Nothing is cut off at the side. A test measures every screen and every shot |
 | **Fixed: the idea of one film replaced the idea of another** | Open film A, look at the Idea screen, go to another screen, open film B, close the app: film B then had the idea text of film A. Only this text was affected, not the script. The bug was in the pushed version before this one |
 | **Fixed: two people in one description** | In that run 105B wrote the second man into the description of the first, and the note about missing parts then listed things that were there. Only the first person is kept now. Four of four answers after that named just the age as missing, which is right |
+| **Fixed: tests saved into the user's film folder** | "New project" always used `~/AniForge`, also when the app was started with another folder. So test runs on this Mac left 7 films there. They were moved out, and a test now fails if it saves there |
 | Not tested | On Windows, and by a person who has not seen the app |
 
 ## Trying to break the app

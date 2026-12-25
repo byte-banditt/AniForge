@@ -31,7 +31,7 @@ SAMPLES = Path(formats.__file__).parent
 class Window(QMainWindow):
     def __init__(self, store=None, home=None):
         super().__init__()
-        self.store, self.home, self._sarvam = store or Store(), home or HOME, None
+        self.store, self.home, self._sarvam = store or Store(home=home), home or HOME, None
         self.worker = Worker(self)
         self.worker.changed.connect(self.refresh)
         self.setStyleSheet(STYLE)
@@ -112,7 +112,7 @@ class Window(QMainWindow):
             return made
 
         file, edit = self.menuBar().addMenu("File"), self.menuBar().addMenu("Edit")
-        action(file, "New project", lambda: self.open_store(Store), QKeySequence.StandardKey.New)
+        action(file, "New project", self.new_project, QKeySequence.StandardKey.New)
         action(file, "Open project...", self.open_dialog, QKeySequence.StandardKey.Open)
         self.recent_menu = file.addMenu("Open recent")
         self.recent_menu.aboutToShow.connect(self.fill_recent)
@@ -123,6 +123,9 @@ class Window(QMainWindow):
         self.redo_action = action(edit, "Redo", lambda: self.step(self.store.redo), QKeySequence.StandardKey.Redo)
 
     # --- projects ---
+
+    def new_project(self):
+        self.open_store(lambda: Store(home=self.home))
 
     def open_dialog(self):
         folder = QFileDialog.getExistingDirectory(self, "Open a project folder", str(self.home if self.home.is_dir() else Path.home()))

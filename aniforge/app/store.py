@@ -99,8 +99,9 @@ def recent(home=None, most=6):
 
 
 class Store:
-    def __init__(self, folder=None):
-        self.folder = Path(folder) if folder else None
+    def __init__(self, folder=None, home=None):
+        """A new project gets its folder in `home` when there is something to save."""
+        self.folder, self.home = Path(folder) if folder else None, home
         self.project = _read(self.folder) if folder else formats.new_project(seed=uuid.uuid4().int % 2**31)
         self._undo, self._redo = [], []
 
@@ -114,7 +115,7 @@ class Store:
     def place(self, home=None):
         """The project folder. A new project gets one with its first change."""
         if self.folder is None:
-            self.folder = _free_folder(home or HOME, self.project["title"])
+            self.folder = _free_folder(home or self.home or HOME, self.project["title"])
             self.folder.mkdir(parents=True)
         return self.folder
 
