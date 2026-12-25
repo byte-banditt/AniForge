@@ -46,7 +46,7 @@ These are first takes with the default voices. Nobody has listened to them, and 
 | Every blow touches | Works. 126 fights: 7 attacks, both sides, 3 pairs of sizes, against nothing, a block and a dodge. The largest gap is 0.5 cm. The same with the pixiv characters: 84 fights, against each other and against one of ours, largest gap 0.2 cm |
 | Every move, direction, camera and effect | Works. The camera stays in the courtyard and never jumps |
 | Only changed shots are made again | Works. A stopped render goes on where it was, and gives the same files again |
-| Final 1080p | The package is ready, see G5. No whole film on the Mac: that is the Windows laptop's job |
+| Final 1080p | Rendered on Windows, see G5 |
 
 **The characters are stand-ins**, built from simple shapes by our own code. Two complete CC0 characters from pixiv are in `aniforge/assets/pixiv/`, added by the Windows side, and can be imported. The pictures were judged only by the agent that made them.
 
@@ -121,7 +121,9 @@ The pages are `local/voice_test/flash/listen_hi-IN.html` and `listen_mr-IN.html`
 | Loudness of the whisper in the first cut | -16.9 dB, about as loud as the sad line (-15.7). At full strength the test clips are near -22 dB, so raise the strength of shot 3 and listen |
 | Rain, hits and the sound mix | Works on the Mac, in every film the app makes. The plan gives sound to the Mac side, so nothing was left to agree. The sounds are calculated by our own code: no sound file, no download, no licence. In the 45-second film each of the 5 hits sounds on its own frame, and a harder blow is louder. The rain is 18 to 28 dB softer than each spoken line, and Saaras still heard the right words in 8 of 8 lines of the finished film. Nothing clips. **Nobody has listened to it yet** |
 | Pictures after the change | The timing of hits moved into one rule for picture and sound. All 288 pictures of the 5 fight shots stayed exactly the same |
-| Package for the final 1080p film, `AniForge_Final.zip` | Ready, on the branch `windows-test-package`. It holds the same job as the app's button "Save the job folder". Tested on the Mac from a freshly unpacked folder with 2 of the 15 shots: right size, sound and look. Two pictures of every shot were drawn in 1080p and looked at. **Not rendered on Windows yet.** On the Mac a picture takes about 1 second and 1.8 MB, so the film needs about 2 GB while it is made |
+| Package for the final 1080p film, `AniForge_Final.zip` | Ready, on the branch `windows-test-package`. It holds the same job as the app's button "Save the job folder". Tested on the Mac from a freshly unpacked folder with 2 of the 15 shots: right size, sound and look. Two pictures of every shot were drawn in 1080p and looked at. On the Mac a picture takes about 1 second and 1.8 MB, so the film needs about 2 GB while it is made |
+| The final 1080p film from Windows | Technically right. Windows made 1080 pictures in 604 seconds, and its own four checks passed. Checked again on the Mac: 1080 frames, 1920×1080, 24 per second, 45 seconds. Every frame, made as small as the preview, matches the Mac's preview: 1.6 % of a frame differs on average, 4.4 % at worst. No frame is missing, late or black. The sound has no shift and no clipping, and no line is cut off by the next shot. The film is `local/final_result/result/film.mp4` and is not in Git |
+| Look of the final film | **Not approved yet.** Single frames of all 15 shots were looked at, but nobody has reported watching it with sound. Three weak spots, which the preview has too: the title covers Rudra's mouth in shot 15, Rudra's own arm hides the punch in shot 7, and in shot 6 his guard hand goes into Tara's neck and later comes up to her mouth |
 | Sounds that are not there | Steps, clothes, the glow of Tara's power, music. Nobody asked for them yet |
 
 **Problem found and fixed: the word check missed a wrong word.** It only counted how many letters differ. So "ये आख़िरी बार है" (this is the last time) passed for "ये आख़िरी वार है" (this is the final blow), and करू passed for गुरू. Another consonant now counts as another word, while spellings such as गयी and गई still match. Of all 30 film clips made so far, 6 had a wrong word and were replaced, 5 of them in line 7. That may be the voice, or Saaras may write the more common phrase, so a person should listen to line 7 first. The 12 auditions pass the new check too. What Saaras heard in the 64 clips of the voice test was not kept, so those must be checked again before the report.
@@ -151,7 +153,7 @@ This was done by the same agent that wrote the app. G7 still needs a fresh revie
 - Mac side's owner: listen to the film voices, line 7 first, and change the versions in use where another one is better.
 - Fluent speakers: approve the two test sentences of the voice test.
 - Listeners: three per language for the voice test.
-- Windows side: render `AniForge_Final.zip` and send the folder `result` back.
+- Both sides: decide who corrects the three weak spots of the final film (G7).
 - Both owners: watch the final film against the look checklist and approve it.
 - Mac side's owner: listen to the rain and the hits.
 - Owner: a licence for this code, and approval before the repository becomes public. Blender's makers ask that published scripts which use its Python functions have a GPL-compatible licence, and `aniforge/blender/` does.
