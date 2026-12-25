@@ -4,7 +4,7 @@ Speak an idea in an Indian language. Sarvam writes and voices a short anime scen
 
 AniForge is a desktop app for Mac and Windows. You can change every line, voice, move and camera, and only the shots you changed are rendered again.
 
-> **State of this copy:** on the Mac it goes from an idea to a film with voices and captions. The characters are simple stand-ins, rain and hits make no sound yet, and Windows is untested. [STATUS.md](STATUS.md) lists what works, what failed and what is untested.
+> **State of this copy** — The Mac app goes from an idea to a film with voices and captions. Windows renderer checks passed for the sample and two imported VRMs. The full Windows app and first-cut comparison are pending. See the [Windows handoff](windows-handoff/README.md) for videos and reproducible checks, and [STATUS.md](STATUS.md) for the Mac report.
 
 ## Set up
 
