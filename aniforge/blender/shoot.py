@@ -11,7 +11,7 @@ from mathutils import Matrix, Vector
 from look import STYLE, no_notes, render_path, set_impact, use_style
 from moves import ATTACKS, MOVES, Part, fight, freeze, sample, speak
 from people import Person
-from stage import FPS, Effects, camera_plan, courtyard, look_from, shake
+from stage import FPS, Effects, camera_plan, courtyard, location, look_from, shake
 
 GAP = 1.7  # metres between the two characters
 LIMBS = {"lh": "leftHand", "rh": "rightHand", "rf": "rightFoot"}
@@ -95,9 +95,15 @@ class Studio:
         self.camera.data.clip_start = .05
         scene.collection.objects.link(self.camera)
         scene.camera = self.camera
-        self.scenery = bpy.data.collections.new("courtyard")
+        self.setting = job.get("setting")
+        self.scenery = bpy.data.collections.new(self.setting["name"] if self.setting else "courtyard")
         scene.collection.children.link(self.scenery)
-        courtyard(self.scenery)
+        if self.setting:
+            STYLE["line"] *= self.setting["ink"]
+            STYLE["shade"] *= self.setting["shade"]
+            location(self.scenery, self.setting)
+        else:
+            courtyard(self.scenery)
         self.people = {character["id"]: person(character, scene.collection, folder) for character in job["characters"]}
 
     def portrait(self, name):
@@ -131,6 +137,9 @@ class Shot:
         for number, (name, who) in enumerate(studio.people.items()):
             who.restart()
             self.actors[name] = Actor(who, 1 if number % 2 else -1, "guard" if fight else "idle", self.length)
+        if studio.setting and len(self.actors) == 1:
+            solo = next(iter(self.actors.values()))
+            solo.place, solo.ahead, solo.facing = Vector((0, 0, 0)), Vector((.342, -.94, 0)), 20
         for action in shot["actions"]:
             self.actors[action["who"]].part.add(action["move"], action["start"])
         for actor in self.actors.values():
@@ -144,11 +153,11 @@ class Shot:
         self.fight = fight
         moment = self.hits[0][0] if self.hits else shot["line_start"]
         self.jolts = [hit[0] for hit in self.hits] or [moment]
-        self.look = camera_plan(shot["camera"], self.actors, shot["focus"], self.length, moment)
+        self.look = camera_plan(shot["camera"], self.actors, shot["focus"], self.length, moment, bool(studio.setting))
         lead = self.actors[shot["focus"][0]]
         powered = next((a for a in shot["actions"] if a["move"] == "power_up"), None)
         # The light comes over the camera's shoulder, and in a talking shot from the side the speaker looks at.
-        studio.sun.rotation_euler = (math.radians(50), 0, math.radians(34 * lead.ahead.x if shot["line"] else -10))
+        studio.sun.rotation_euler = (math.radians(50), 0, math.radians(studio.setting["sun"] if studio.setting else (34 * lead.ahead.x if shot["line"] else -10)))
         self.glow = (self.actors[powered["who"]], powered["start"] + .35) if powered else (lead, shot["line_start"] if shot["line"] else 0)
         self.effects = Effects(shot, self.where, self.hits, lead.root(0) + Vector((0, 0, .9)), self.glow[0].person, studio.camera)
         chance = random.Random(shot["seed"])

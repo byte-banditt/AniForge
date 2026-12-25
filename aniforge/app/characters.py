@@ -10,7 +10,7 @@ from ..config import write_json
 from ..sarvam import director
 from ..shared.formats import CATALOGUE, DEFAULT_STYLE, LANGUAGES
 from ..shared.job import digest
-from ..voice.takes import voice_for
+from ..voice.takes import casting_key
 from . import vrm
 from .blender import RENDER_SCRIPT
 from .ui import Page, Panel, TextBox, button, choose, combo, form, label, offer, row, set_slider, slider
@@ -33,15 +33,20 @@ class Card(Panel):
         self.name = QLineEdit()
         self.name.editingFinished.connect(lambda: self.name.text().strip() and self.change(name=self.name.text().strip()))
         self.language = combo([], lambda: self.change(language=self.language.currentData()))
-        self.voice = combo([], self.pick_voice)
+        self.voice = QLineEdit()
+        self.voice.setAccessibleName("Voice direction")
+        self.voice.setPlaceholderText("Auto cast, or describe the voice and delivery")
+        self.voice.editingFinished.connect(self.direct_voice)
+        self.casting = label("", "soft")
         fields = form()
         fields.addRow("Name", self.name)
         fields.addRow("Language", self.language)
-        fields.addRow("Voice", self.voice)
+        fields.addRow("Voice direction", self.voice)
+        fields.addRow("", self.casting)
         self.description = TextBox(76, "A young guard with short silver hair, red scarf, serious eyes.")
         self.description.setAccessibleName("Description of the character")
         self.description.left.connect(lambda: self.change(description=self.description.toPlainText().strip()))
-        self.choose = button("Choose parts from this description", self.ask, main=True)
+        self.choose = button("Generate a new design", self.ask, main=True)
         self.load = button("Import .vrm", self.import_file)
         self.missing = label("", "soft")
         self.add(self.picture)
@@ -71,7 +76,7 @@ class Card(Panel):
         for name, item in MENU["colours"].items():
             self.colours[name] = button("", lambda name=name: self.pick_colour(name))
             parts.addRow(item["label"], self.colours[name])
-        self.add(self.maker, row(button("Show a picture", self.draw)))
+        self.add(row(button("Show a picture", self.draw)), self.maker)
         self.box.addStretch(1)
 
     @property
@@ -97,8 +102,10 @@ class Card(Panel):
         if colour.isValid():
             self.set_parts({**parts, name: colour.name()})
 
-    def pick_voice(self):
-        self.change(voices={**self.character.get("voices", {}), self.app.voice_model().name: self.voice.currentData()})
+    def direct_voice(self):
+        brief = self.voice.text().strip()
+        if brief != self.character.get("voice_brief", ""):
+            self.change(voice_brief=brief, voices={})
 
     def ask(self):
         text = self.description.toPlainText().strip()
@@ -111,7 +118,7 @@ class Card(Panel):
             self.set_parts(answer["parts"])
             self.app.refresh()
 
-        self.app.run("Sarvam 105B is choosing parts", lambda tell: director.choose_parts(self.app.sarvam(), text), done)
+        self.app.run("Sarvam 105B is designing the character", lambda tell: director.choose_parts(self.app.sarvam(), text), done)
 
     def import_file(self):
         path, _ = QFileDialog.getOpenFileName(self, "Import a character", "", "Anime characters (*.vrm)")
@@ -144,6 +151,8 @@ class Card(Panel):
     def picture_path(self):
         source, style = self.character.get("source"), self.app.store.project.get("style", DEFAULT_STYLE)
         look = source if style == DEFAULT_STYLE else [source, style]
+        if "setting" in self.app.store.project:
+            look = [look, self.app.store.project["setting"]]
         return self.app.store.place() / "characters" / f"{self.id}-{digest(look)[:10]}.png" if source else None
 
     def draw(self):
@@ -152,11 +161,13 @@ class Card(Panel):
             return self.app.fail("Choose parts or import a character first.")
         blender, folder, style = self.app.blender(), self.app.store.place(), self.app.store.project.get("style", DEFAULT_STYLE)
 
+        setting = self.app.store.project.get("setting")
+
         def task(tell):
             target.parent.mkdir(exist_ok=True)
             # Next to project.json, because an imported file is named relative to this folder.
             order = folder / f"{self.id}.character.json"
-            write_json(order, {**{k: character[k] for k in ("id", "name", "source")}, "style": style})
+            write_json(order, {**{k: character[k] for k in ("id", "name", "source")}, "style": style, "setting": setting})
             try:
                 blender.run("--character", order, target)
             finally:
@@ -175,12 +186,13 @@ class Card(Panel):
         offer(self.language, languages)
         choose(self.language, spoken)
         model = self.app.voice_model()
-        kinds = {"female": " (woman)", "male": " (man)"}
-        offer(self.voice, [(voice, voice.replace("_", " ") + kinds.get(model.bodies.get(voice), "")) for voice in model.voices.get(spoken, [])])
-        try:
-            choose(self.voice, voice_for(self.app, character))
-        except ValueError:
-            self.voice.setPlaceholderText("No voice for this language yet")
+        if not self.voice.hasFocus():
+            self.voice.setText(character.get("voice_brief", ""))
+        cast = character.get("cast", {})
+        cast_now = cast.get("key") == casting_key(character, model.name)
+        self.casting.setText("Voice cast for this character" if cast_now else
+                             "The director casts this role when you make the first line." if model.voices.get(spoken) else
+                             "No voice for this language yet")
         if not self.description.hasFocus():
             self.description.show_text(character.get("description", ""))
         lost = self.page.missing.get(self.id, [])
@@ -189,7 +201,7 @@ class Card(Panel):
         self.imported.setVisible(source.get("type") == "vrm")
         self.maker.setVisible(source.get("type") != "vrm")
         if source.get("type") == "vrm":
-            self.imported.setText(f"Imported: {source.get('name') or source['file']}. Choosing parts replaces it.\n" + "\n".join(f"{k}: {v}" for k, v in source.get("licence", [])))
+            self.imported.setText(f"Imported: {source.get('name') or source['file']}. Generating a new design replaces it.\n" + "\n".join(f"{k}: {v}" for k, v in source.get("licence", [])))
         parts = {**default_parts(), **source.get("parts", {})}
         for slot, box in self.slots.items():
             choose(box, parts[slot])

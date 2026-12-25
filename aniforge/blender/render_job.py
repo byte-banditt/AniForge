@@ -14,8 +14,10 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
+sys.path.insert(0, str(HERE.parent / "shared"))
 sys.dont_write_bytecode = True
 
+from formats import check_setting, check_parts  # noqa: E402
 from film import make_film, pictures  # noqa: E402
 from shoot import Shot, Studio  # noqa: E402
 
@@ -31,6 +33,12 @@ def read_job(folder):
         raise ValueError(f"There is no job.json in {folder}.") from None
     if job.get("format") != "aniforge.job" or job.get("version") != 1:
         raise ValueError("This job was made by another version of AniForge.")
+    problems = check_setting(job["setting"]) if "setting" in job else []
+    for character in job["characters"]:
+        if character["source"]["type"] == "maker":
+            problems.extend(check_parts(character["source"]["parts"]))
+    if problems:
+        raise ValueError("\n".join(problems))
     for shot in job["shots"]:  # these become names of folders
         if not re.fullmatch(r"[\w-]{1,64}", shot["id"]) or not re.fullmatch(r"[0-9a-f]{64}", shot["key"]):
             raise ValueError("The job file is damaged. Start the render again from the app.")
@@ -99,7 +107,11 @@ def render_job(folder):
 
 def render_character(order, target):
     character = json.loads(order.read_text(encoding="utf-8"))
-    studio = Studio({"mode": "final", "resolution": [720, 900], "fps": 24, "characters": [character], "style": character.get("style", "cel")}, order.resolve().parent)
+    if character.get("setting") and check_setting(character["setting"]):
+        raise ValueError("Invalid location.")
+    if character["source"]["type"] == "maker" and check_parts(character["source"]["parts"]):
+        raise ValueError("Invalid design.")
+    studio = Studio({"setting": character.get("setting"), "mode": "final", "resolution": [720, 900], "fps": 24, "characters": [character], "style": character.get("style", "cel")}, order.resolve().parent)
     studio.portrait(character["id"])
     save(studio, target.resolve())
 

@@ -4,7 +4,7 @@ Speak an idea in an Indian language. Sarvam writes and voices a short anime scen
 
 AniForge is a desktop app for Mac and Windows. You can change every line, voice, move and camera, and only the shots you changed are rendered again.
 
-> **State of this copy** — The Mac app goes from an idea to a film with voices and captions. The renderer draws the same film on Mac and Windows. The app itself is untested on Windows. See the [Windows handoff](windows-handoff/README.md) for videos and reproducible checks, and [STATUS.md](STATUS.md) for the Mac report.
+> **State of this copy** — The Mac app goes from an idea to a film with voices and captions. The renderer draws the same film on Mac and Windows. This branch adds Windows-tested director and character tools. Use the matching renderer for new projects. See the [Windows handoff](windows-handoff/README.md) for videos and reproducible checks, and [STATUS.md](STATUS.md) for the Mac report.
 
 ## Set up
 
@@ -30,8 +30,8 @@ Then open **Settings** in the app, save your API key and check that Blender was 
 
 ## Use
 
-1. **Idea.** Speak or type. Sarvam writes a script and a shot list.
-2. **Characters.** Describe a character to choose parts, then change them by hand. Or import a `.vrm` file whose licence allows it.
+1. **Idea.** Describe the genre, cast and setting. Sarvam writes the script, designs the characters and lays out a location. **Redesign location** changes the set while keeping the dialogue, performances and cast.
+2. **Characters.** Use **Generate a new design** to reinterpret the description. The saved design drives the mesh in every shot. Adjust proportions or give voice direction in words. The director casts a supported speaker on demand and sets a pitch and pace for the role. Or import a `.vrm` file whose licence allows it.
 3. **Shots.** Change words, direction, camera, moves and effects. You can also ask for a change, such as "make this shot angrier". You see it before it is applied.
 4. **Export.** Render a fast preview, then the final 1080p video.
 
@@ -42,10 +42,10 @@ Then open **Settings** in the app, save your API key and check that Blender was 
 | Model | Job |
 |---|---|
 | Saaras v4 | Writes down spoken ideas and changes, and checks the words of every made voice |
-| Sarvam 105B | Writes the script and shots, chooses character parts, proposes changes |
+| Sarvam 105B | Writes the script and shots, designs the set and cast, directs voices, proposes changes |
 | Bulbul v4 Flash, or Sarvam's latest TTS model | Speaks the lines |
 
-The app stops at 700 credits. It counts them from the public price list, so compare the number with your Sarvam dashboard.
+The 700-credit local limit covers priced requests. Public installs use Flash. Preview access needs a private local configuration. Enter its credits per 1,000 characters in Settings. If the account owner explicitly enables account billing without a rate, speech is billed by Sarvam and counted separately in characters. The local limit cannot include those charges until you enter the rate. Check the Sarvam dashboard.
 
 ## Privacy and safety
 

@@ -95,6 +95,8 @@ def build_job(project_dir, job_dir, mode="preview", shots=None):
     lines = {line["id"]: line for line in project["lines"]}
     style = project.get("style", DEFAULT_STYLE)
     styled = [] if style == DEFAULT_STYLE else [style]  # so films made before there were styles keep their keys
+    if "setting" in project:
+        styled.extend(["location-v1", project["setting"]])
     job_shots, first_frame = [], 0
     for shot in map(full_shot, project["shots"]):
         line = lines.get(shot["line"])
@@ -120,6 +122,8 @@ def build_job(project_dir, job_dir, mode="preview", shots=None):
     job = {"format": "aniforge.job", "version": 1, "title": project["title"], "mode": mode, "style": style, "fps": FPS,
            "resolution": list(MODES[mode]), "frames": first_frame, "characters": characters,
            "shots": job_shots, "render": wanted, "output": "out"}
+    if "setting" in project:
+        job["setting"] = project["setting"]
     job_dir.mkdir(parents=True, exist_ok=True)
     (job_dir / "job.json").write_text(json.dumps(job, ensure_ascii=False, indent=2) + "\n", encoding="utf-8", newline="\n")
     return job

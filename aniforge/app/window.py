@@ -210,7 +210,13 @@ class Window(QMainWindow):
 
     def refresh(self):
         self.show_state()
-        self.credits.setText(f"{Ledger().summary()['spent']:.1f} credits used")
+        usage, voice = Ledger().summary(), self.voice
+        note = f"{usage['spent']:.2f} credits counted"
+        if usage["unpriced_characters"]:
+            note += f"\n+ {usage['unpriced_characters']} unpriced characters"
+        if voice.credits is None:
+            note += "\nAccount billed. Speech excluded from local limit."
+        self.credits.setText(f"{getattr(voice, 'display_name', voice.name)}\n{note}")
         if self.worker.busy:
             self.say(f"{self.worker.label}...")
         elif self.message.text().endswith("..."):

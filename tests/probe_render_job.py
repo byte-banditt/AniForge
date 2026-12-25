@@ -10,6 +10,7 @@ from pathlib import Path
 import bpy
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from aniforge.blender.look import render_path  # noqa: E402
 from aniforge.shared.formats import CATALOGUE  # noqa: E402
 
 
@@ -35,6 +36,6 @@ for shot in job["shots"]:
             assert audio.getnframes()
         assert json.loads((folder / shot["mouth"]).read_text())["fps"] == job["fps"]
     if shot["id"] in job["render"]:
-        scene.render.filepath = str(folder / job["output"] / "still" / f"{shot['id']}-{shot['key'][:10]}.png")
+        scene.render.filepath = render_path(folder / job["output"] / "still" / f"{shot['id']}-{shot['key'][:10]}.png")
         bpy.ops.render.render(write_still=True)
         tell(event="shot_done", shot=shot["id"], reused=False)

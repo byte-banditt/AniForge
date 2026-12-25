@@ -2,6 +2,13 @@
 
 Updated 25 December 2026. Words used here: **works** (run for real), **failed**, **untested**.
 
+## Windows director branch
+
+- Verified two original ideas with Sarvam 105B and rendered four Blender 5.3.1 stills on Windows. The two characters received the same name, but their dimensions, hair, wardrobe and environments differ. Revised the framing and removed unwanted rain, then rendered again. The two Flash lines passed the transcription check. Estimated total including retries was 0.6414 credits rounded up.
+- A generated detail could collapse to a point. The director now omits invalid details and reports the omission. The maker still uses humanoid rigs, garment and hair foundations. It can miss visual details and produce intersecting accessories.
+- Verified preview selection, account billing, tags, length bounds and price reconciliation offline. No live preview audio or alternate director model was tested. Without a preview price, account-billed speech is tracked as characters outside the local credit total.
+- Existing jobs without a setting use the courtyard. The new location and sculpt fields need matching app and renderer copies. Cross-platform comparison of these new designs is untested.
+
 ## G0 Checks, Mac side
 
 | Check | Result |

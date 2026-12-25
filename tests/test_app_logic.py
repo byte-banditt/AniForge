@@ -112,10 +112,14 @@ class FakeSarvam:
     def __init__(self, heard="तो देखिए मैंने क्या सीखा"):
         self.heard = heard
 
-    def speak(self, text, language, speaker, direction, sound, strength, path, purpose):
+    def write(self, messages, name, schema, max_tokens):
+        assert name == "cast"
+        return {"speaker": "1", "pitch": -.05, "pace": .92}
+
+    def speak(self, text, language, speaker, direction, sound, strength, path, purpose, performance=None):
         path.write_bytes(WAV)
         self.used = (speaker, direction, strength, purpose)
-        return {"model": "m", "speaker": speaker, "seconds": 1.9, "settings": {}}
+        return {"model": self.voice.name, "speaker": speaker, "seconds": 1.9, "settings": {}}
 
     def listen(self, path, language, purpose):
         if self.heard is None:
@@ -140,7 +144,7 @@ def test_each_character_keeps_a_voice():
     assert voice_for(FakeSarvam, tara) == "mukul_hi_suspense"
     assert voice_for(FakeSarvam, {**tara, "language": "mr-IN"}) == "mukul_mr_stories"
     with pytest.raises(ValueError):
-        voice_for(FakeSarvam, {**tara, "language": "ml-IN"})
+        voice_for(FakeSarvam, {**tara, "language": "xx-XX"})
 
 
 def test_the_first_voice_fits_the_body():

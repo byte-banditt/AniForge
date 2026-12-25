@@ -7,7 +7,7 @@ import bpy
 import numpy as np
 from mathutils import Matrix, Vector
 
-from look import Nodes, behind, glow, mesh_object, move_points, painted, set_impact, toon
+from look import Nodes, linear, tint, behind, glow, mesh_object, move_points, painted, set_impact, toon
 from moves import FPS
 
 STONE, STONE_LOW, WOOD = (.118, .135, .200, 1), (.095, .108, .168, 1), (.135, .058, .036, 1)
@@ -54,15 +54,19 @@ def courtyard(where):
     far = glow("towers", (.070, .092, .165, 1))
     add("towers", [((-10, 17, 5), (3.4, 3, 10), .12), ((-10, 17, 10.8), (4.4, 4, 1.6), .7), ((8, 20, 6), (4, 3, 12), .10), ((8, 20, 13), (5.2, 4, 2.2), .75), ((15, 14, 4), (5, 3, 8), .1), ((-18, 12, 4), (5, 3, 9), .1),
                    ((-16, -4, 4), (3, 5, 9), .1), ((17, -3, 5), (3, 5, 10), .1)], far)
+    sky_gradient(where)
+
+
+def sky_gradient(where, horizon=(.115, .155, .255, 1), zenith=(.022, .030, .070, 1), haze=(.135, .165, .250, 1), scale=26):
     sky = bpy.data.materials.new("sky")
     sky.use_nodes = True
     sky.node_tree.nodes.clear()
     n = Nodes(sky.node_tree)
-    height = n.math("DIVIDE", n.add("SeparateXYZ", n.add("NewGeometry").outputs["Position"]).outputs[2], 26)
+    height = n.math("DIVIDE", n.add("SeparateXYZ", n.add("NewGeometry").outputs["Position"]).outputs[2], scale)
     cloud = n.add("TexNoise", n.add("NewGeometry").outputs["Position"])
     cloud.inputs["Scale"].default_value = .085
-    tone = n.mix(n.math("MINIMUM", n.math("MAXIMUM", height, 0), 1), (.115, .155, .255, 1), (.022, .030, .070, 1))
-    tone = n.mix(n.math("MULTIPLY", n.math("GREATER_THAN", cloud.outputs[0], .53), .45), tone, (.135, .165, .250, 1))
+    tone = n.mix(n.math("MINIMUM", n.math("MAXIMUM", height, 0), 1), horizon, zenith)
+    tone = n.mix(n.math("MULTIPLY", n.math("GREATER_THAN", cloud.outputs[0], .53), .45), tone, haze)
     n.tree.links.new(n.add("Emission", tone).outputs[0], n.add("OutputMaterial").inputs[0])
     angle = np.linspace(0, 2 * np.pi, 33)[:-1]
     ring = [(math.cos(a) * 34, math.sin(a) * 34, z) for z in (-2, 26) for a in angle] + [(0, 0, 34)]
@@ -70,9 +74,137 @@ def courtyard(where):
     sky_dome.visible_shadow = False
 
 
+def location(where, plan):
+    """Build a set from rows in world space. Batch meshes by layer so detail costs few draw calls."""
+    from people import ball, join, tube
+
+    sky, horizon, ground = (linear(plan[k]) for k in ("sky", "horizon", "ground"))
+    sky_gradient(where, horizon, sky, tint(horizon, .88), 8)
+    surface = plan["surface"]
+    tile = {"wood": (3, .19), "metal": (1.75, 1.2), "stone": (1.12, .68)}.get(surface)
+    floor = painted(surface, ground, scale={"grass": 4, "water": 1.6, "sand": .45, "snow": .25}.get(surface, 1),
+                    brick=(*tile, (0, 0, 0)) if tile else None, light=True, far=55)
+    mesh_object("ground", [(-32, -25, 0), (32, -25, 0), (32, 32, 0), (-32, 32, 0)], [(0, 1, 2, 3)], floor, where=where)
+    rng = random.Random(plan["name"])
+    skyline = any(layer["kind"] in ("sun", "moon") for layer in plan["layers"])
+    for layer in plan["layers"]:
+        kind, colour = layer["kind"], linear(layer["colour"])
+        main, dark, lights = [], [], []
+        count = layer["count"]
+        for i in range(count):
+            x = layer["x"] + (i / (count - 1) - .5) * layer["span"] if count > 1 else layer["x"]
+            y, z, w, h = (layer[k] for k in ("depth", "base", "width", "height"))
+            # Keep the centre of elevated details inside the camera frustum. Root trees and buildings.
+            if kind in ("sun", "moon", "cloud", "stars", "sign", "lantern"):
+                z = max(.1, min(z, 1.1 + .15 * (y + 4) - h / 2))
+            elif kind not in ("beam", "wall"):
+                z = min(0, z)
+            if kind in ("peak", "tower", "tree", "pine", "bamboo", "crystal", "rock") and count > 1:
+                h *= rng.uniform(.68, 1.18)
+                y += rng.uniform(-.35, .35)
+            d = min(w * .55, 2, (y - 3) * 1.5)
+            if kind in ("sun", "moon"):
+                if abs(x) < .5 * w:
+                    x = -.135 * (y + 4)
+                z = min(z, .95 + (y + 4) * .091 - h / 2)
+                lights.append(ball((x, y, z + h / 2), (w / 2, .04, h / 2), 48, 32))
+            elif kind == "stars":
+                for _ in range(18):
+                    lights.append(ball((x + rng.uniform(-w, w) / 2, y, z + rng.random() * h), (.025, .02, .025), 5, 4))
+            elif kind in ("rock", "cloud", "tree", "pine", "bamboo"):
+                if kind in ("tree", "pine", "bamboo"):
+                    radius = min(.085, w * .06)
+                    dark.append(tube([(x, y, z), (x, y, z + h)], [radius, .52 * radius], 7))
+                if kind == "bamboo":
+                    for j in range(1, 10):
+                        level = z + h * j / 10
+                        main.append(box((x, y, level), (radius * 2, radius * 2, .036)))
+                        if j < 2:
+                            continue
+                        side = rng.choice((-1, 1))
+                        end = (x + side * w * .32, y, level + .21)
+                        dark.append(tube([(x, y, level), end], [.014, .005], 5))
+                        for k in range(5):
+                            dx = side * w * rng.uniform(.08, .32)
+                            main.append(tube([end, (end[0] + dx / 2, y, end[2] + .16 - k * .05),
+                                              (end[0] + dx, y, end[2] + .18 - k * .12)], [.008, .046, .002], 4))
+                elif kind == "pine":
+                    for j in range(4):
+                        main.append(tube([(x, y, z + h * (.18 + j * .14)), (x, y, z + h * (.58 + j * .14))],
+                                         [w * (.5 - j * .08), .005], 9))
+                else:
+                    ratio = .45 if kind == "tree" else 1
+                    for j in range(7):
+                        offset = (j - 3) / 8
+                        main.append(ball((x + w * offset, y + rng.uniform(-.15, .15), z + h * (1 - ratio * (.42 + abs(offset)))),
+                                         (w * .21, d / 2, h * ratio * rng.uniform(.24, .46)), 9, 6))
+            elif kind in ("peak", "crystal"):
+                shift = rng.uniform(-.22, .22) * w
+                main.append(tube([(x, y, z), (x, y, z + h * (.74 if kind == "crystal" else .23)),
+                                  (x + shift, y, z + h)], [(w * .6, d), (w * .44, d * .75), .018], 7))
+            elif kind in ("house", "pagoda", "tower"):
+                if skyline and kind == "tower":
+                    h = min(h, .85 + (y + 4) * rng.uniform(.045, .115))
+                if kind != "tower":
+                    h = min(h, 1.3 + (y + 4) * .115)
+                if kind == "tower" and count > 1:
+                    for side in (-1, 1):
+                        hh = h * rng.uniform(.45, .92)
+                        xx = x + side * .6 * w
+                        dark.append(box((xx, y + .7, hh / 2), (w * .64, d, hh)))
+                        for floor_no in range(1, 13):
+                            if rng.random() > .4:
+                                lights.append(box((xx, y + .68 - d / 2, floor_no * hh / 13), (.42 * w, .03, .025)))
+                tiers = 4 if kind == "pagoda" else 1
+                for j in range(tiers):
+                    level, step, width = z + j * h / tiers, h / tiers, w * (1 - j * .14)
+                    main.append(box((x, y, level + step / 2), (width * .78, d, step)))
+                    if kind != "tower":
+                        dark.append(box((x, y, level + step * .88), (width * 1.17, d * 1.3, step * .34), .72))
+                    rows = 1 if kind != "tower" else min(24, max(3, int(h * 3)))
+                    for r in range(rows):
+                        for col in range(5):
+                            if kind != "tower" or rng.random() > .38:
+                                lights.append(box((x + (col - 2) * width * .14, y - d / 2 - .01, level + (r + .48) * step / rows),
+                                                  (width * .072, .025, step * .34 / rows)))
+            elif kind == "arch":
+                for side in (-1, 1):
+                    main.append(box((x + side * w * .4, y, z + h / 2), (w * .1, d * .4, h)))
+                dark.append(box((x, y, z + h), (w * 1.12, d * .7, h * .1), .14))
+                main.append(box((x, y, z + h * .81), (w, d * .35, h * .055)))
+            elif kind == "water":
+                main.append(box((x, y, .004), (w, min(h, y), .006)))
+                for _ in range(36):
+                    lights.append(box((x + rng.uniform(-.46, .46) * w, y + rng.uniform(-.46, .46) * min(h, y), .01),
+                                      (w * rng.uniform(.01, .09), .018, .004)))
+            elif kind == "lantern":
+                lights.append(ball((x, y, z + h / 2), (w / 2, d / 2, h / 2)))
+                for level in (z, z + h):
+                    dark.append(box((x, y, level), (.86 * w, d, .12 * h)))
+            elif kind == "sign":
+                dark.append(box((x, y, z + h / 2), (w, .1, h)))
+                for k in range(7):
+                    lights.append(box((x + (k - 3) * .128 * w, y - .06, z + h / 2), (.07 * w, .04, h * rng.uniform(.2, .8))))
+            else:  # beam, wall or column
+                main.append(box((x, y, z + h / 2), (w, d, h)))
+        # Fog inherits the actual horizon. Faceted highlights give depth without extra lamps.
+        fog = min(.54, layer["depth"] / 45)
+        base = tuple(c * (1 - fog) + b * fog for c, b in zip(colour, horizon))
+        if kind in ("house", "tower"):
+            base = tint(base, .16)
+        lit = (1, .72, .26, 1) if kind == "house" else colour
+        if kind in ("sun", "moon"):
+            lit = tuple(.58 * v + .42 for v in colour)
+        for group, tone in ((main, base), (dark, tint(base, .38)), (lights, lit)):
+            if group:
+                mat = glow(kind, tone, 1.35) if group is lights else toon(kind, tone)
+                obj = mesh_object(kind, *join(group), mat, smooth=False, where=where)
+                obj.visible_shadow = False
+
+
 # --- cameras ---
 
-def camera_plan(kind, people, focus, length, moment):
+def camera_plan(kind, people, focus, length, moment, directed=False):
     """Returns look(t) -> (camera position, point it looks at, field of view in degrees). t is 0 to `length`.
 
     people: {id: object with place, ahead, size, and the smooth tracks still(t), head(t) and root(t)}.
@@ -93,13 +225,15 @@ def camera_plan(kind, people, focus, length, moment):
         """Everybody from head to foot, also when somebody walks in or flies away."""
         across = [p.root(t).x for p in people.values()]
         middle, broad = (min(across) + max(across)) / 2, max(across) - min(across)
-        return Vector((middle, -min(7.6, max(3.6, (broad + room) * 1.42)), height)), Vector((middle, 0, aim)), 40
+        if directed:
+            height, aim = 1.15, 1.01
+        return Vector((middle, -min(7.6, max(5.65 if directed else 3.6, (broad + room) * 1.42)), height)), Vector((middle, 0, aim)), 40
 
     f = lambda t: t / length
     if kind == "wide_two":
         return lambda t: wide(t, 1.30, .98, 1.75 - .15 * f(t))
     if kind == "close_up":
-        return lambda t: front(t, 1.05, 30, .02, 32, .03)
+        return lambda t: front(t, 1.28 if directed else 1.05, 30, .02, 32, .03)
     if kind == "over_shoulder" and other:
         def shoulder(t):
             a, b = who.still(t), other.still(t)

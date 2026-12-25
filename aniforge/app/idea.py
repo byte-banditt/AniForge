@@ -70,7 +70,7 @@ class IdeaPage(Page):
         self.length.setValue(30)
         self.length.setSuffix(" seconds")
         self.style = combo([(name, style["label"]) for name, style in CATALOGUE["styles"].items()], self.restyle)
-        self.write = button("Write the script", self.start, main=True)
+        self.write = button("Write script and design cast", self.start, main=True)
 
         idea = Panel("Describe the scene")
         idea.add(label("Speak in any Indian language or in English, or type. You can correct the text before going on. "
@@ -87,9 +87,26 @@ class IdeaPage(Page):
 
         self.script = Panel()
         self.title, self.lines = label("", "heading"), label()
-        self.script.add(self.title, self.lines, row(button("Go to characters", lambda: app.show_page("Characters"))))
+        self.location = TextBox(68, "Describe a new place, light and landmarks. Keep the cast and script.")
+        self.location.setAccessibleName("Location direction")
+        self.location_store = None
+        self.redesign = button("Redesign location", self.rebuild_location)
+        self.script.add(self.title, self.location, row(self.redesign), self.lines, row(button("Go to characters", lambda: app.show_page("Characters"))))
         column.addWidget(self.script)
         column.addStretch(1)
+
+    def rebuild_location(self):
+        description = self.location.toPlainText().strip()
+        if not description:
+            return self.app.fail("Describe the new location first.")
+        store = self.app.store
+
+        def done(setting):
+            store.apply({**store.project, "setting": setting})
+            self.app.refresh()
+            self.app.say("Location updated. Render a still on Shots to see it.")
+
+        self.app.run("Designing the location", lambda tell: director.redesign_location(self.app.sarvam(), description), done)
 
     def offer_languages(self):
         offer(self.first, self.app.languages())
@@ -115,25 +132,42 @@ class IdeaPage(Page):
             return self.app.fail("Describe the scene first.")
         self.keep()
         if self.app.store.project["shots"] and QMessageBox.question(
-                self, "Replace the script?", "A new script replaces the lines and shots of this project. You can undo it.") != QMessageBox.StandardButton.Yes:
+                self, "Replace the script?", "A new script replaces the generated cast, location, lines and shots. Imported characters with matching names stay. You can undo it.") != QMessageBox.StandardButton.Yes:
             return
         languages = [code for code in (self.first.currentData(), self.second.currentData()) if code]
         seconds = float(self.length.value())
 
+        existing = {c["id"]: c.get("source") for c in self.app.store.project["characters"]}
+        missing = {}
+
         def write(tell):
             try:
-                return director.write_script(self.app.sarvam(), idea, seconds, languages), None
+                script = director.write_script(self.app.sarvam(), idea, seconds, languages)
             except director.PlanError as error:
                 if "shots" not in (error.plan or {}):  # it failed before there was a film to correct
                     raise RuntimeError("Sarvam 105B could not turn this idea into a script. Try again, or describe it differently.") from None
                 return error.plan, error
+            for actor in script["characters"]:
+                if actor.get("source") or (existing.get(actor["id"]) or {}).get("type") == "vrm":
+                    continue
+                tell(self.app.progress, f"Designing {actor['name']}")
+                try:
+                    answer = director.choose_parts(self.app.sarvam(), actor["description"])
+                except (RuntimeError, ValueError) as problem:
+                    return script, RuntimeError(str(problem))
+                actor["source"] = {"type": "maker", "parts": answer["parts"]}
+                missing[actor["id"]] = answer["not_available"]
+            return script, None
 
         def done(answer):
             script, error = answer
             project = director.apply_script(self.app.store.project, script, idea)
             self.app.store.apply({**project, "max_seconds": seconds, "main_film": False})
             self.app.store.name_folder()
+            self.app.pages["Characters"].missing = missing
             self.app.refresh()
+            if error and not isinstance(error, director.PlanError):
+                return self.app.fail(f"Script saved. Finish the designs on Characters. {error}")
             chosen = f" The style closest to your description is {CATALOGUE['styles'][script['style']]['label']}." if script.get("style") else ""
             self.app.say(("The script is ready." if not error else "The script needs a few corrections. They are listed on the Shots screen.") + chosen)
 
@@ -141,13 +175,18 @@ class IdeaPage(Page):
 
     def refresh(self):
         self.offer_languages()
+        if self.location_store is not self.app.store:
+            self.location.show_text("")
+            self.location_store = self.app.store
         project = self.app.store.project
         if not self.text.hasFocus():
             self.text.show_text(project["idea"])
         choose(self.style, project.get("style", DEFAULT_STYLE))
         names = {c["id"]: c["name"] for c in project["characters"]}
         self.script.setVisible(bool(project["lines"]))
-        self.title.setText(project["title"])
+        place = project.get("setting", {}).get("name")
+        self.title.setText(project["title"] + (f"  ·  {place}" if place else ""))
         self.lines.setText("\n\n".join(
             f"{names.get(l['who'], l['who'])}, {CATALOGUE['directions'].get(l['direction'], {}).get('label', '?').lower()}:  {l['text']}\n{l['meaning']}" for l in project["lines"]))
         self.write.setEnabled(not self.app.worker.busy)
+        self.redesign.setEnabled(not self.app.worker.busy)

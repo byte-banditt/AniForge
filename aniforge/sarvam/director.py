@@ -6,6 +6,7 @@ The model only picks IDs from the catalogue. Its answer is data: it is checked, 
 import json
 import math
 import re
+import random
 import unicodedata
 
 from ..shared import formats
@@ -25,20 +26,25 @@ def _menu(group):
     return "\n".join(f"- {name}: {item['label']}" + (f" ({item['kind']})" if "kind" in item else "") for name, item in CATALOGUE[group].items())
 
 
-WRITER_RULES = f"""You write short, original anime fight scenes for the screen, in English. Answer only in the given JSON format.
+LOCATION_RULES = """- setting: design a unique 3D place from the idea. Invent a specific location if unspecified. Compose 4 to 9 complementary layers. NEVER choose a stock location. Mix architecture, nature and distant landmarks. Set base=0 for trees and buildings. Reserve the area behind the face for negative space. Sky is the top of a gradient to horizon. Give the ground a surface and colour. All colours are #rrggbb. Sun is lighting angle in degrees. Ink and shade are line and shadow multipliers around 1.
+- Camera faces +Y from (0,-5,1.3), actors at the origin. In metres x centres a row left/right, depth is Y, base is elevation. Height and width are for EACH object, count spreads evenly across span. At depth 6 the visible area is roughly 8m wide, 4m high. Include low details behind the actors, layers near 5-8 and far 12-23. For sky discs and clouds use elevated base. Use beams, walls, columns, signs and arches to build structures freely. Avoid hiding distant details behind solid walls."""
 
-- story: two or three sentences. Who wants what, how the fight turns, how it ends.
-- style is how the pictures are drawn. Only when the idea itself asks for a look, an anime style, colours or a mood of the pictures, choose the closest one. Otherwise not_asked. Rain, night or a sad story alone is not a style.
+WRITER_RULES = f"""You write original anime scenes for the screen in English. Respect the genre, setting and mood in the idea. Answer only in the given JSON format.
+
+- story: two or three sentences. Who wants what, how it turns, how it ends. Use conflict=fight only for a requested physical fight. Otherwise use conversation.
+{LOCATION_RULES}
+- Give each character a distinct voice_brief in words: vocal age, texture, register, rhythm and accent as requested. Never imitate real people.
+- style is how the pictures are drawn. Follow requested art direction, otherwise pick the style that best expresses the story. Vary your palette and line weight with the genre.
 {chr(10).join(f"  - {name}: {style['label']}, {style['look']}" for name, style in CATALOGUE['styles'].items())}
-- characters: give each a fitting Indian first name. Never use names or designs from existing shows, games or films. description is how the character looks. It starts with "A man", "A woman", "A boy" or "A girl", then age, hair, eyes, clothes and their colours.
-- They fight with bare hands. No weapons, neither in the lines nor in the looks, because the film cannot show them.
+- characters: give each a fitting Indian first name. Never use names or designs from existing shows, games or films. description is how the character looks. It starts with "A man", "A woman", "A boy" or "A girl", then age, hair silhouette, face and jaw shape, eye size and tilt, distinctive clothes and colours. Vary proportions and silhouettes across the cast.
+- If there is combat, they fight with bare hands. No weapons, neither in the lines nor in the looks, because the film cannot show them.
 - lines: in the order they are spoken. who is 1 for the first character and 2 for the second. meaning is the spoken line in English.
 - Lines sound like real people under pressure: short, natural, at most 9 words. Never describe the action.
 - direction is how the line is spoken: {', '.join(CATALOGUE['directions'])}. Use several different ones, and let the scene build up.
 - sound is {' or '.join(CATALOGUE['sounds'])}, only where it helps. Otherwise null."""
 
 DIRECTOR_RULES = f"""You are the director. You turn a finished script into camera shots for a 3D animation app.
-Answer only in the given JSON format. Use only these IDs.
+Answer only in the given JSON format. Use only these IDs. Respect explicit exclusions. No rain effects unless the idea asks for rain. For a peaceful conversation use idle, never guard or attacks.
 
 Moves:
 {_menu('moves')}
@@ -123,6 +129,10 @@ def _answers(actions):
     return [{**action, "who": other} if action in wrong else action for action in actions]
 
 
+def excludes_rain(idea):
+    return bool(re.search(r"\b(no|without)\s+(?:\w+\s+)?rain\b", idea, re.I))
+
+
 def _places(line_ids, fights, long):
     """The shape of the film: an opening, talk, a first exchange in the middle, talk, the final fight, the last words."""
     middle, late = (len(line_ids) + 1) // 2 - 1, max(0, len(line_ids) - 2)
@@ -166,18 +176,24 @@ def write_script(sarvam, idea, max_seconds=30.0, languages=("hi-IN", "mr-IN")):
         characters, lines = [], []
         for person, language in zip(answer["characters"], languages, strict=True):
             characters.append({"id": _name_id(person["name"], [c["id"] for c in characters]), "name": person["name"].strip(),
-                               "language": language, "description": person["description"]})
+                               "language": language, "description": person["description"], "voice_brief": person.get("voice_brief", "")})
         for number, line in enumerate(answer["lines"], 1):
             lines.append({"id": f"line_{number:02}", "who": characters[int(line["who"]) - 1]["id"], "direction": line["direction"],
                           "sound": line["sound"], "text": line["meaning"], "meaning": line["meaning"]})
         style = answer["style"] if answer["style"] in CATALOGUE["styles"] else None
         story = {"title": answer["title"], "story": answer["story"], "style": style, "characters": characters, "lines": lines}
+        story["fight"] = answer.get("conflict", "fight") == "fight"
+        if "setting" in answer:
+            story["setting"] = answer["setting"]
+            errors = formats.check_setting(answer["setting"])
+            if errors:
+                return None, errors
         twins = ["Give each character a different name."] if len({c["name"].lower() for c in characters}) < len(characters) else []
         return story, twins + formats.check_characters(characters) + formats.check_lines(lines, [c["id"] for c in characters])
 
     story = _ask(sarvam, "story", formats.story_schema(len(languages), max(1, most - 1), most), [
         {"role": "system", "content": WRITER_RULES},
-        {"role": "user", "content": f"Write {len(languages)} character(s) and {max(1, most - 1)} to {most} lines.\nThe idea:\n{idea}"}], build_story, 1200)
+        {"role": "user", "content": f"Write {len(languages)} character(s) and {max(1, most - 1)} to {most} lines.\nThe idea:\n{idea}"}], build_story, 2600)
     characters, lines = story["characters"], story["lines"]
 
     for person in characters:
@@ -188,9 +204,11 @@ def write_script(sarvam, idea, max_seconds=30.0, languages=("hi-IN", "mr-IN")):
                 line["text"] = words[line["id"]]
 
     script = {"title": story["title"], "style": story["style"], "characters": characters, "lines": lines}
+    if "setting" in story:
+        script["setting"] = story["setting"]
     people, ids = [c["id"] for c in characters], [line["id"] for line in lines]
 
-    slots = _places(ids, fights=len(people) > 1, long=max_seconds >= 40)
+    slots = _places(ids, fights=story["fight"] and len(people) > 1, long=max_seconds >= 40)
     by_id = {line["id"]: line for line in lines}
 
     def build_shots(answer):
@@ -199,6 +217,10 @@ def write_script(sarvam, idea, max_seconds=30.0, languages=("hi-IN", "mr-IN")):
             line = by_id.get(slot)
             more = {"seconds": speaking_seconds(line["text"])} if line else {}
             shots.append(_shot(answer[slot], f"shot_{number:02}", people, line and line["id"], **more))
+            if excludes_rain(idea):
+                shots[-1]["effects"] = [e for e in shots[-1]["effects"] if e not in ("rain", "rain_slow")]
+            if not story["fight"] and any(CATALOGUE["moves"][a["move"]]["kind"] == "attack" for a in shots[-1]["actions"]):
+                problems.append("A conversation has no attacks.")
             if "fight" in slot and not any(action["target"] for action in shots[-1]["actions"]):
                 problems.append(f"{slot}: this shot needs an attack.")
             if "fight" in slot:
@@ -213,7 +235,7 @@ def write_script(sarvam, idea, max_seconds=30.0, languages=("hi-IN", "mr-IN")):
     try:
         return _ask(sarvam, "shots", formats.shots_schema(people, slots), [
             {"role": "system", "content": DIRECTOR_RULES},
-            {"role": "user", "content": f"Story: {story['story']}\nCharacters: {', '.join(people)}\nPlaces in the film:\n{listing}"}], build_shots, 2500)
+            {"role": "user", "content": f"Idea: {idea}\nStory: {story['story']}\nLocation: {story.get('setting', {}).get('name', '')}\nCharacters: {', '.join(people)}\nPlaces in the film:\n{listing}"}], build_shots, 2500)
     except PlanError as error:
         raise PlanError(error.problems, error.plan or {**script, "shots": []}) from None
 
@@ -234,12 +256,24 @@ def _translate(sarvam, story, person, own):
         {"role": "user", "content": f"Scene: {story['story']}\nSpeaker: {person['name']}, {person['description']}\nLines:\n{listing}"}], build, 600)
 
 
+def redesign_location(sarvam, description):
+    return _ask(sarvam, "location", formats.setting_schema(), [
+        {"role": "system", "content": "Design a 3D anime set. Answer with the setting object only.\n" + LOCATION_RULES},
+        {"role": "user", "content": description}], lambda plan: (plan, formats.check_setting(plan)), 1800)
+
+
 def apply_script(project, script, idea):
-    """A new project dict with the script in it. Characters that keep their ID keep their looks.
+    """A new project dict with the script in it. Keep imports, but never inherit a generated look on a name collision.
     When the idea asks for no style, the film keeps the one it has."""
     made = {c["id"]: c.get("source") for c in project["characters"]}
-    characters = [{**c, "source": made.get(c["id"])} for c in script["characters"]]
+    characters = []
+    for c in script["characters"]:
+        previous = made.get(c["id"])
+        source = previous if previous and (previous["type"] == "vrm" or "setting" not in script) else c.get("source")
+        characters.append({**c, "source": source})
     style = script.get("style") or project.get("style", formats.DEFAULT_STYLE)
+    if "setting" in script:
+        project = {**project, "setting": script["setting"]}
     return {**project, "title": script["title"], "style": style, "idea": idea, "characters": characters, "lines": script["lines"], "shots": script["shots"]}
 
 
@@ -286,6 +320,45 @@ def propose_edit(sarvam, project, shot_id, wish):
          f"Its line now{', spoken by ' + line['who'] if line else ''}: {json.dumps(spoken, ensure_ascii=False)}" + (f" The words must stay in {language}." if language else "") + f"\nThe user asks: {wish}"}], build, 700)
 
 
+def cast_voice(sarvam, character, taken):
+    """Choose an available speaker and a persistent vocal baseline, independently of each line's emotion."""
+    model = sarvam.voice
+    all_voices = model.voices.get(character["language"], [])
+    options = [v for v in all_voices if v not in taken] or all_voices
+    if not options:
+        raise ValueError(f"There is no voice for {character['name']}'s language yet.")
+    candidates = {str(i): v for i, v in enumerate(options, 1)}
+    listing = "\n".join(f"{n}: {model.describe(v)}" for n, v in candidates.items())
+    schema = formats._object(speaker=formats._one_of(candidates), pitch=formats._number(-.25, .25), pace=formats._number(.75, 1.25))
+
+    def build(answer):
+        pitch, pace = answer["pitch"], answer["pace"]
+        if not (formats.is_number(pitch) and -.25 <= pitch <= .25 and formats.is_number(pace) and .75 <= pace <= 1.25):
+            return None, ["Use pitch -0.25 to 0.25 and pace 0.75 to 1.25."]
+        return {"speaker": candidates[answer["speaker"]], "pitch": pitch, "pace": pace}, []
+
+    return _ask(sarvam, "cast", schema, [
+        {"role": "system", "content": "Cast the original anime role by vocal age, gender, timbre and dramatic style. "
+         "Choose a speaker number. Design a distinctive resting pitch offset (negative is deeper) and pace multiplier "
+         "(1 is normal). Line emotions are applied later. Never imitate a real person.\n" + listing},
+        {"role": "user", "content": f"{character['language']}: {character.get('description', '')}\nVoice: {character.get('voice_brief', '')}"}],
+        build, 180)
+
+
+def refine_design(parts, description):
+    """Keep explicit measurements in the written character sheet ahead of conflicting model defaults."""
+    age = re.search(r"\b(?:aged?\s*|(?:man|woman|girl|boy),\s*)(\d{1,3})\b", description, re.I)
+    if age:
+        parts["maturity"] = round(min(1, max(0, (int(age[1]) - 37) / 33)), 2)
+    if re.search(r"\b(round|broad|square) jaw\b", description, re.I):
+        parts["jaw"] = max(1.12, parts.get("jaw", 1))
+    if re.search(r"\bnarrow (?:\w+ )?eyes\b", description, re.I):
+        parts["opening"] = min(.74, parts.get("opening", 1))
+    if re.search(r"\barmou?r\b", description, re.I) and "shoulder_armour" not in parts.get("pieces", []):
+        parts["pieces"] = [*parts.get("pieces", []), "shoulder_armour"]
+    return parts
+
+
 def choose_parts(sarvam, description):
     """Character maker choices. Returns {"parts": ..., "not_available": [{"asked", "nearest"}]}."""
     menu = CATALOGUE["parts"]
@@ -297,14 +370,42 @@ def choose_parts(sarvam, description):
         parts = answer["parts"]
         if not any(w["expressed_by"] == "skin_colour" for w in answer["wishes"]):
             parts = {**parts, "skin_colour": menu["colours"]["skin_colour"]["default"]}  # left alone, 105B makes everybody pale
-        return {"parts": parts, "not_available": missing}, formats.check_parts(parts)
+        # A collapsed curve should not discard the entire character or trigger another paid call.
+        if isinstance(parts.get("sculpt"), list):
+            valid = []
+            for shape in parts["sculpt"]:
+                if formats.check_sculpt([shape]):
+                    missing.append({"asked": "Invalid sculpted detail", "nearest": "nothing"})
+                else:
+                    valid.append(shape)
+            parts = {**parts, "sculpt": valid}
+        problems = formats.check_parts(parts)
+        if not problems:
+            # Vary the details the director left open once, then store actual dimensions for all shots.
+            parts = dict(parts)
+            explicit = {w["expressed_by"] for w in answer["wishes"]}
+            for name, spec in menu["sliders"].items():
+                if name in explicit or name == "maturity":
+                    continue
+                value = parts.get(name, spec["default"])
+                fraction = .36 if value == spec["default"] else .10
+                distance = fraction * (spec["max"] - spec["min"])
+                parts[name] = round(random.uniform(max(spec["min"], value - distance), min(spec["max"], value + distance)), 2)
+            parts = refine_design(parts, description)
+        return {"parts": parts, "not_available": missing}, problems
 
     return _ask(sarvam, "parts", formats.parts_schema(), [
-        {"role": "system", "content": "You turn a description of an anime character into choices from a fixed parts list.\n"
+        {"role": "system", "content": "Sculpt a unique anime character. The body, haircut and garment are starting shapes. Design individual proportions and tailor the silhouette with the dimensions below.\n"
          "First go through the description and list every single wish in it. expressed_by is the slot, slider or colour that can really show it. "
-         "It is \"nothing\" for anything the list cannot show, such as an eye shape, a look on the face, a scar, a tattoo, a weapon or wings. "
+         "It is \"nothing\" for anything the list cannot show, such as a scar, a tattoo, a weapon or wings. "
          "nearest is what you choose instead, in a few English words.\n"
          "Then choose the parts. Add a piece only if the description asks for it or clearly suggests it. "
+         "Use sculpt to invent 2 to 6 distinctive physical details, such as a hair ornament, asymmetric fringe, horns, swept collar, pauldrons or boot trim. "
+         "Each is a tapered curved strip with 3 control points [x,y,z] in cm relative to the anchor, +X towards the actor left, negative Y towards camera, positive Z up. "
+         "Start on the surface. Head is centred at 0 with radius 10, keep the face clear. Chest front y=-11, waist z=-13, shoulders x=15 z=18. "
+         "Keep each curve under 25 cm from root to tip and make its ends DIFFERENT. "
+         "Do not add horns or spikes unless requested. Keep the colour and shape appropriate to the design. "
+         "For limbs use offsets from the joint. Width and tip are radii in cm, thickness is depth relative to width. Mirror repeats it across the body. Use a contrasting accent colour. "
          "Colours are natural-looking hex codes such as #a3262a, never pure red, white or black. Eyes are brown, grey, green or blue unless described. Skin tones are realistic. "
-         "Sliders stay at normal unless the description asks for it.\n" + options + "\n" + sliders},
-        {"role": "user", "content": description}], build, 900)
+         "Use maturity 0 for young faces and 1 for elderly faces. Increase build for stocky characters. Use hair_male for spikes regardless of gender and outfit_2 for robes. Set jaw, eyes, opening, spacing, brow, tilt, head_size and sweep for this particular face. Smaller jaw means pointed chin. Tilt is upward at positive values. Sweep shifts bangs sideways. Vary silhouettes and proportions with age and the description.\n" + options + "\n" + sliders},
+        {"role": "user", "content": description}], build, 2300)

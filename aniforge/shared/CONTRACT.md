@@ -35,7 +35,9 @@ job/
 A mouth file is `{"fps": 24, "shapes": {"aa": [...], "ih": [...], "ou": [...], "ee": [...], "oh": [...]}}`.
 Each list has one value from 0 to 1 per frame. All zero means closed.
 
-Both characters stand in the courtyard in every shot, unless a move says otherwise.
+Projects without a setting retain the original courtyard. With a setting, the renderer builds the location from validated layers, lighting, ground and sky. Each shot key includes the complete setting. A solo actor faces toward the camera on a directed set.
+
+Maker designs store the final slider values and optional sculpted details in the project. Each detail has three control points in centimetres relative to its bone, a width, tip radius, thickness ratio, colour and mirror flag. The renderer never executes code from a design. Use the same renderer revision on both computers for these jobs.
 
 ## What the Windows side delivers
 

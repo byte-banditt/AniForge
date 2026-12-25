@@ -1,5 +1,6 @@
 """Settings: the Sarvam key, the voice model, where Blender is, and what has been spent."""
 
+import json
 from pathlib import Path
 
 from PySide6.QtWidgets import QFileDialog, QLineEdit
@@ -21,11 +22,22 @@ class SettingsPage(Page):
         self.key.setEchoMode(QLineEdit.EchoMode.Password)
         self.key.setAccessibleName("Sarvam API key")
         self.key_state = label("", "soft")
-        self.voice = combo([("flash", "Bulbul v4 Flash (public)"), ("preview", "Sarvam's latest TTS model (needs preview access)")], self.pick_voice)
+        try:
+            preview = json.loads(config.PREVIEW_FILE.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            preview = {}
+        title = preview.get("display_name", "Sarvam's latest TTS model (needs preview access)") if isinstance(preview, dict) else ""
+        self.voice = combo([("flash", "Bulbul v4 Flash"), ("preview", title)], self.pick_voice)
+        self.billing = label("", "warning")
         fields = form()
         fields.addRow("API key", row(self.key, button("Save key", self.save_key), stretch=self.key))
         fields.addRow("", self.key_state)
         fields.addRow("Voice model", self.voice)
+        self.rate = QLineEdit()
+        self.rate.setPlaceholderText("Credits per 1,000 characters")
+        self.rate.setAccessibleName("Preview credits per 1,000 characters")
+        fields.addRow("", self.billing)
+        fields.addRow("Preview price", row(self.rate, button("Save and use preview", self.save_price), stretch=self.rate))
         sarvam.box.addLayout(fields)
         sarvam.add(label("What is sent to Sarvam: your recordings, your ideas and scripts, character descriptions, and the made voices when their words are checked. "
                          "Characters, pictures and videos stay on this computer. All voices in your films are AI-generated.", "soft"))
@@ -53,6 +65,18 @@ class SettingsPage(Page):
         self.app.forget_sarvam()
         self.app.refresh()
 
+    def save_price(self):
+        try:
+            data = json.loads(config.PREVIEW_FILE.read_text(encoding="utf-8"))
+            rate = float(self.rate.text())
+            if not 0 < rate < 1e9:
+                raise ValueError("Enter a positive preview price.")
+            config.write_json(config.PREVIEW_FILE, {**data, "credits_per_1000_characters": rate})
+        except (ValueError, OSError) as error:
+            return self.app.fail(error)
+        choose(self.voice, "preview")
+        self.pick_voice()
+
     def pick_voice(self):
         try:
             load_voice_model(self.voice.currentData())
@@ -79,8 +103,18 @@ class SettingsPage(Page):
         settings, spent = config.settings(), Ledger().summary()
         self.key_state.setText("A key is saved in the .env file on this computer." if config.api_key() else "No key yet. Samples open without one.")
         choose(self.voice, settings["voice_model"])
+        if not self.rate.hasFocus():
+            try:
+                price = json.loads(config.PREVIEW_FILE.read_text(encoding="utf-8")).get("credits_per_1000_characters")
+            except (OSError, ValueError, AttributeError):
+                price = None
+            self.rate.setText(str(price) if price else "")
         if not self.path.hasFocus():
             self.path.setText(settings["blender"])
         self.path_state.setText("Found." if Path(settings["blender"]).is_file() else "Blender is not there. Choose the program, version 5.3.1.")
-        self.money.setText(f"Used: {spent['spent']:.2f} credits in {spent['requests']} requests.\n"
-                           f"The app stops at {spent['limit']:g}. {spent['film_reserve']:.0f} of those are kept for the main film.")
+        unpriced = spent["unpriced_characters"]
+        self.billing.setText("Uses your Sarvam account credits. Until you enter the price, the local spending limit "
+                             "cannot include preview speech. Check the Sarvam dashboard." if self.app.voice.credits is None else "")
+        self.money.setText(f"Priced usage {spent['spent']:.2f} credits. Limit {spent['limit']:g}. "
+                           f"{spent['film_reserve']:.0f} reserved for the main film."
+                           + (f" Plus {unpriced} preview characters at an unknown rate." if unpriced else ""))

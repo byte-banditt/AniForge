@@ -12,7 +12,7 @@ from ..config import write_json
 from ..shared import formats
 from ..shared.formats import COLOUR, FPS, SAFE_FILE, is_id, is_number
 from ..shared.job import build_job
-from ..voice.takes import MAX_TAKES, said
+from ..voice.takes import MAX_TAKES, casting_key, said
 
 HOME = Path.home() / "AniForge"
 KEEP_UNDO = 100
@@ -39,14 +39,16 @@ def _colour(value):
 # IDs become file names, so a project from somebody else must not smuggle a path in here.
 # Everything else, such as an unknown move or a shot that is too long, opens and is listed for the user to correct.
 _MENU = formats.CATALOGUE["parts"]
-_PARTS = {"body?": _text, "hair?": _text, "outfit?": _text, "pieces?": [_text],
+_PARTS = {"sculpt?": lambda value: not formats.check_sculpt(value), "body?": _text, "hair?": _text, "outfit?": _text, "pieces?": [_text],
           **{f"{name}?": _number for name in _MENU["sliders"]}, **{f"{name}?": _colour for name in _MENU["colours"]}}
 _SOURCE = {"type": _text, "parts?": _PARTS, "file?": _file, "name?": (_text,), "licence?": [[_text]], "missing_faces?": [_text]}
 _TAKE = {"id": _text, "file": _file, "mouth": _file, "seconds": _number, "check?": ({},)}
 _ACTION = {"who": is_id, "move": _text, "start": _number, "target?": (is_id,)}
 PROJECT = {
-    "title": _text, "seed": lambda value: type(value) is int, "max_seconds": _number, "idea": _text, "style?": _text,
-    "characters": [{"id": is_id, "name": _text, "language": _text, "description?": _text, "voices?": {}, "source?": (_SOURCE,)}],
+    "title": _text, "seed": lambda value: type(value) is int, "max_seconds": _number, "idea": _text, "style?": _text, "setting?": lambda s: not formats.check_setting(s),
+    "characters": [{"id": is_id, "name": _text, "language": _text, "description?": _text, "voices?": {}, "voice_brief?": _text,
+                    "cast?": {"key": _text, "speaker": _text, "pitch": lambda n: _number(n) and -.25 <= n <= .25,
+                              "pace": lambda n: _number(n) and .75 <= n <= 1.25}, "source?": (_SOURCE,)}],
     "lines": [{"id": is_id, "who": is_id, "direction": _text, "sound": (_text,), "text": _text, "meaning": _text,
                "takes?": [_TAKE], "take?": (_text,)}],
     "shots": [{"id": is_id, "seconds": _number, "camera": _text, "line?": (is_id,), "line_start?": _number, "strength?": _number,
@@ -165,7 +167,14 @@ class Store:
 
     def change_character(self, character_id, **values):
         people = [{**c, **values} if c["id"] == character_id else c for c in self.project["characters"]]
-        return self.apply({**self.project, "characters": people})
+        old = next(c for c in self.project["characters"] if c["id"] == character_id)
+        project = {**self.project, "characters": people}
+        if any(k in values and old.get(k, "") != values[k] for k in ("language", "voice_brief")):
+            project["lines"] = [{**line, "take": None, "takes": []} if line["who"] == character_id else line for line in project["lines"]]
+            for person in people:
+                if person["id"] == character_id:
+                    person.pop("cast", None)
+        return self.apply(project)
 
     def add_take(self, line_id, take):
         """The new version is used at once. Only the last three are listed. Files stay, so undo always works."""
@@ -175,7 +184,16 @@ class Store:
             current = [t for t in line.get("takes", []) if t.get("said") == said(line)]
             fits = take["said"] == said(line)  # the words may have changed while the voice was being made
             return {**line, "takes": [*current[-(MAX_TAKES - 1):], take], "take": take["id"]} if fits else line
-        return self.apply({**self.project, "lines": [update(line) for line in self.project["lines"]]})
+        people = self.project["characters"]
+        if "cast" in take:
+            line = self.line(line_id)
+            if not line or take["said"] != said(line):
+                return False
+            person = next(c for c in people if c["id"] == line["who"])
+            if casting_key(person, take["model"]) != take["cast"]["key"]:
+                return False
+            people = [{**c, "cast": take["cast"]} if c == person else c for c in people]
+        return self.apply({**self.project, "characters": people, "lines": [update(line) for line in self.project["lines"]]})
 
     def use_take(self, line_id, take_id):
         lines = [{**l, "take": take_id} if l["id"] == line_id else l for l in self.project["lines"]]

@@ -29,7 +29,11 @@ WAV = (SAMPLES / "sample_project/audio/line_04_test_tone.wav").read_bytes()
 class FakeSarvam:
     voice = Flash()
 
-    def speak(self, text, language, speaker, direction, sound, strength, path, purpose):
+    def write(self, messages, name, schema, max_tokens):
+        assert name == "cast"
+        return {"speaker": "1", "pitch": -.05, "pace": .92}
+
+    def speak(self, text, language, speaker, direction, sound, strength, path, purpose, performance=None):
         path.parent.mkdir(exist_ok=True)
         path.write_bytes(WAV)
         return {"model": self.voice.name, "speaker": speaker, "seconds": 1.9, "settings": {}}
@@ -237,7 +241,7 @@ def test_the_real_renderer_from_the_real_window(qt, window, monkeypatch):
 def test_only_languages_with_a_voice_are_offered(qt, window):
     """An English character was offered, but had no voice, so the film could not be finished."""
     offered = dict(window.languages())
-    assert "en-IN" in offered and "ml-IN" not in offered
+    assert "en-IN" in offered and "ml-IN" in offered and "od-IN" in offered
     idea = window.pages["Idea"]
     for box in (idea.first, idea.second):
         assert {box.itemData(n) for n in range(box.count())} - {""} == set(offered)
@@ -249,11 +253,12 @@ def test_only_languages_with_a_voice_are_offered(qt, window):
     card = window.pages["Characters"].cards["tara"]
     for language in offered:
         card.change(language=language)
-        assert card.language.currentData() == language and card.voice.currentData() in window.voice.voices[language]
+        assert card.language.currentData() == language and window.voice.voices[language] and "director" in card.casting.text()
     card.change(language="en-IN")
-    assert card.voice.currentText() == "ishita en social (woman)"
-    card.change(language="ml-IN")  # a project from before
-    assert card.language.currentText() == "Malayalam (no voice yet)" and card.voice.count() == 0
+    card.voice.setText("Soft, slow and deliberate")
+    card.direct_voice()
+    assert card.character["voice_brief"] == "Soft, slow and deliberate"
+    assert all(line.get("take") is None for line in window.store.project["lines"] if line["who"] == "tara")
 
 
 def test_character_parts_and_import(qt, window, monkeypatch, tmp_path):
@@ -308,3 +313,33 @@ def test_recording_checks(tmp_path):
     with pytest.raises(RuntimeError, match="microphone"):
         recorder.save(b"\0\0" * recorder.RATE, tmp_path / "a.wav")
     assert recorder.save(b"\0\x10" * recorder.RATE * 40, tmp_path / "a.wav").stat().st_size == recorder.MAX_SECONDS * recorder.RATE * 2 + 44
+
+
+def test_change_location_without_replacing_the_cast(qt, window, monkeypatch):
+    from test_direction import PLACE
+    page = window.pages["Idea"]
+    project = window.store.project
+    monkeypatch.setattr(window._sarvam, "write", lambda *args: PLACE)
+    page.location.show_text("Glass dunes")
+    page.rebuild_location()
+    wait(qt, window)
+    assert window.store.project == {**project, "setting": PLACE}
+    window.undo_action.trigger()
+    assert window.store.project == project
+
+
+def test_switch_to_direct_account_billing_then_enter_a_rate(qt, window):
+    data = json.loads((config.ROOT / "preview.local.example.json").read_text(encoding="utf-8"))
+    data.update(account_billing=True, credits_per_1000_characters=None)
+    config.write_json(config.PREVIEW_FILE, data)
+    window.show_page("Settings")
+    page = window.pages["Settings"]
+    choose(page.voice, "preview")
+    page.pick_voice()
+    assert window.voice.credits is None and "cannot include" in page.billing.text()
+    page.rate.setText("4.2")
+    page.save_price()
+    assert window.voice.credits == 4.2 and not page.billing.text()
+    choose(page.voice, "flash")
+    page.pick_voice()
+    assert isinstance(window.voice, Flash)

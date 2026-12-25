@@ -65,25 +65,43 @@ class Ledger:
 
     def summary(self):
         entries = self.entries()
-        spent = sum(e["credits"] for e in entries if e["state"] in ("spent", "unknown"))
-        waiting = sum(e["credits"] for e in entries if e["state"] == "reserved")
-        film = sum(e["credits"] for e in entries if e["purpose"] == "film" and e["state"] != "released")
+        count = sum(e.get("unpriced_characters", 0) for e in entries if e["state"] != "released")
+        rate = None
+        if count:
+            try:
+                price = json.loads(config.PREVIEW_FILE.read_text(encoding="utf-8")).get("credits_per_1000_characters")
+                if type(price) in (int, float) and 0 < price < 1e9:
+                    rate = price
+            except (OSError, ValueError, AttributeError):
+                pass
+
+        def cost(entry):
+            if entry["credits"] is None:
+                return entry["unpriced_characters"] * rate / 1000 if rate else 0
+            return entry["credits"]
+
+        spent = sum(cost(e) for e in entries if e["state"] in ("spent", "unknown"))
+        waiting = sum(cost(e) for e in entries if e["state"] == "reserved")
+        film = sum(cost(e) for e in entries if e["purpose"] == "film" and e["state"] != "released")
         reserve = max(0.0, self.film_reserve - film)
-        return {"limit": self.limit, "spent": spent, "in_progress": waiting, "film_reserve": reserve,
+        return {"unpriced_characters": count if not rate else 0, "limit": self.limit, "spent": spent, "in_progress": waiting, "film_reserve": reserve,
                 "requests": sum(e["state"] != "released" for e in entries),
                 "available": self.limit - spent - waiting - reserve,
                 "available_for_film": self.limit - spent - waiting}
 
     @contextmanager
-    def request(self, what, credits, purpose="app"):
+    def request(self, what, credits, purpose="app", *, unpriced_characters=0):
         """Reserve, run, settle. Yields a function that records the real cost once it is known."""
         entry = uuid.uuid4().hex[:12]
         with self._locked():
             state = self.summary()
             available = state["available_for_film" if purpose == "film" else "available"]
-            if credits > available:
+            if credits is None:
+                if type(unpriced_characters) is not int or not 1 <= unpriced_characters <= 500 or available <= 0:
+                    raise BudgetError("No available budget or invalid preview character count.")
+            elif credits > available:
                 raise BudgetError(f"Stopped before spending. {what} needs {credits:.2f} credits and {available:.2f} are free to use.")
-            self._append(id=entry, what=what, purpose=purpose, credits=credits, state="reserved")
+            self._append(id=entry, what=what, purpose=purpose, credits=credits, state="reserved", unpriced_characters=unpriced_characters)
         cost = [credits]
         try:
             yield lambda real: cost.__setitem__(0, real)

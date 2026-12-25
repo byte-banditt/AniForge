@@ -321,3 +321,24 @@ def test_parts(make):
 def test_schemas_only_offer_what_the_catalogue_has():
     alone = json.dumps(formats.shots_schema(["tara"], ["opening"]))
     assert "punch_jab" not in alone and "punch_jab" in json.dumps(formats.shots_schema(["tara", "rudra"], ["opening"]))
+
+
+def test_account_billed_preview_with_directed_speech(make, tmp_path, monkeypatch):
+    from aniforge import config
+    path = tmp_path / "preview.json"
+    monkeypatch.setattr(config, "PREVIEW_FILE", path)
+    data = json.loads(Path("preview.local.example.json").read_text(encoding="utf-8"))
+    data.update(model="local-model", account_billing=True, credits_per_1000_characters=None)
+    data["directions"]["happy"] = "<bright>{text}"
+    path.write_text(json.dumps(data))
+    client = make(voice=Preview())
+    used = client.speak("Hello", "hi-IN", "voice_1", "happy", path=tmp_path / "line.wav",
+                        performance={"pitch": .11, "pace": 1.05})
+    sent = client._sdk.sent[0]
+    assert sent["text"] == "<bright>Hello" and sent["model"] == "local-model"
+    assert used["settings"] == {"pitch": .11, "pace": 1.05}
+    assert client.ledger.summary()["unpriced_characters"] == len(sent["text"])
+    assert "local-model" not in json.dumps(used)
+    with pytest.raises(ValueError):
+        client.speak("x" * 499, "hi-IN", "voice_1", "happy", path=tmp_path / "x.wav")
+    assert len(client._sdk.sent) == 1

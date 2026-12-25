@@ -54,10 +54,10 @@ class Sarvam:
             text = text.replace(secret, "[private]")
         return text
 
-    def _call(self, what, credits, purpose, send):
+    def _call(self, what, credits, purpose, send, **usage):
         """No automatic retries: a retry the ledger cannot see could spend past the limit."""
         try:
-            with self.ledger.request(what, credits, purpose) as settle:
+            with self.ledger.request(what, credits, purpose, **usage) as settle:
                 return send(settle)
         except ApiError as error:
             body = error.body if isinstance(error.body, dict) else {}
@@ -117,9 +117,12 @@ class Sarvam:
 
     # --- The voice model: acting ---
 
-    def speak(self, text, language, speaker, direction, sound=None, strength=0.6, path=None, purpose="app"):
+    def speak(self, text, language, speaker, direction, sound=None, strength=0.6, path=None, purpose="app", performance=None):
         """Make one voice clip as a 16-bit WAV. Returns the settings used, without private values."""
         request = self.voice.request(text, language, speaker, direction, sound, strength)
+        if performance:
+            request["pitch"] = round(max(-.5, min(.5, request.get("pitch", 0) + performance["pitch"])), 3)
+            request["pace"] = round(max(.5, min(2, request.get("pace", 1) * performance["pace"])), 3)
         extra = self.voice.extra_parameters
 
         def send(settle):
@@ -127,7 +130,9 @@ class Sarvam:
             reply = self._sdk.text_to_speech.convert(**request, speech_sample_rate=SAMPLE_RATE, output_audio_codec="wav", request_options=options)
             return b"".join(map(base64.b64decode, reply.audios))
 
-        audio = self._call(f"voice ({self.voice.name}), {len(request['text'])} characters", self.voice.cost(request["text"]), purpose, send)
+        cost, length = self.voice.cost(request["text"]), len(request["text"])
+        usage = {"unpriced_characters": length} if cost is None else {}
+        audio = self._call(f"voice ({self.voice.name}), {length} characters", cost, purpose, send, **usage)
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_bytes(audio)
         try:

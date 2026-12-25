@@ -162,12 +162,39 @@ def check_shots(shots, line_ids, characters, max_seconds=DEFAULT_MAX_SECONDS):
     return problems
 
 
+ANCHORS = ("head", "neck", "chest", "hips", "leftUpperArm", "leftLowerArm", "leftLowerLeg", "leftFoot")
+DETAIL = {"width": (.2, 8), "tip": (.1, 8), "thickness": (.12, 1)}
+
+
+def check_sculpt(features):
+    if not isinstance(features, list) or len(features) > 10:
+        return ["Use at most 10 sculpted details."]
+    for item in features:
+        if (not isinstance(item, dict) or item.get("anchor") not in ANCHORS or type(item.get("mirror")) is not bool
+                or not isinstance(item.get("colour"), str) or not COLOUR.fullmatch(item["colour"])
+                or any(not is_number(item.get(k)) or not lo <= item[k] <= hi for k, (lo, hi) in DETAIL.items())):
+            return ["Check the anchor, colour, mirror flag and width of the sculpted detail."]
+        for key in ("start", "bend", "end"):
+            point = item.get(key)
+            if not isinstance(point, list) or len(point) != 3 or not all(is_number(v) and -45 <= v <= 45 for v in point):
+                return ["Each detail needs three 3D control points in centimetres."]
+        start = item["start"]
+        if sum(v * v for v in start) > (14 if item["anchor"] == "head" else 25) ** 2:
+            return ["Start details on the body."]
+        for name in ("bend", "end"):
+            distance = sum((v - w) ** 2 for v, w in zip(start, item[name]))
+            if distance > 30 ** 2 or (name == "end" and distance < .5 ** 2):
+                return ["Use a distinct tip and keep the curve within 30 cm of the anchor."]
+    return []
+
+
 def check_parts(parts):
     """Choices for the character maker."""
     problems, menu = [], CATALOGUE["parts"]
     if not isinstance(parts, dict):
         return ["parts must be an object."]
-    _only(parts, ("body", "hair", "outfit", "pieces", *menu["sliders"], *menu["colours"]), "parts", problems)
+    _only(parts, ("body", "hair", "outfit", "pieces", "sculpt", *menu["sliders"], *menu["colours"]), "parts", problems)
+    problems += check_sculpt(parts.get("sculpt", []))
     for slot in ("body", "hair", "outfit"):
         if not isinstance(parts.get(slot), str) or parts[slot] not in menu[slot]:
             problems.append(f"{slot}: {parts.get(slot)!r} is not available. Use one of: {', '.join(menu[slot])}.")
@@ -247,6 +274,8 @@ def check_project(project):
     line_ids = [line.get("id") for line in project["lines"] if isinstance(line, dict)]
     problems += check_shots(project.get("shots"), line_ids, people, project.get("max_seconds", DEFAULT_MAX_SECONDS))
     _known(project.get("style", DEFAULT_STYLE), "styles", "Style", problems)
+    if "setting" in project:
+        problems += check_setting(project["setting"])
     if not isinstance(project.get("seed"), int):
         problems.append("The project needs a whole-number seed.")
     for line in project["lines"]:
@@ -296,14 +325,53 @@ def _acting():
     return {"direction": _one_of(CATALOGUE["directions"]), "sound": _maybe(_one_of(CATALOGUE["sounds"]))}
 
 
+LANDMARKS = ("tower", "house", "pagoda", "arch", "column", "wall", "beam", "pine", "tree", "bamboo", "peak",
+             "crystal", "rock", "lantern", "cloud", "sun", "moon", "stars", "water", "sign")
+SURFACES = ("stone", "wood", "grass", "sand", "snow", "metal", "water")
+LAYOUT = {"x": (-14, 14), "depth": (4, 24), "base": (-3, 14), "height": (.1, 18),
+          "width": (.1, 20), "span": (0, 40), "count": (1, 24)}
+LIGHT = {"sun": (-75, 75), "ink": (.55, 1.8), "shade": (.3, 1.3)}
+
+
+def setting_schema():
+    colour = {"type": "string", "pattern": f"^{COLOUR.pattern}$"}
+    dimensions = {name: _number(*limits) for name, limits in LAYOUT.items()}
+    dimensions["count"]["type"] = "integer"
+    layer = _object(kind=_one_of(LANDMARKS), colour=colour, **dimensions)
+    return _object(name=_TEXT, sky=colour, horizon=colour, ground=colour, surface=_one_of(SURFACES),
+                   **{name: _number(*limits) for name, limits in LIGHT.items()}, layers=_list(layer, 1, 12))
+
+
+def check_setting(place):
+    def colour(value):
+        return isinstance(value, str) and COLOUR.fullmatch(value)
+
+    def within(item, limits):
+        return all(is_number(item.get(k)) and low <= item[k] <= high for k, (low, high) in limits.items())
+
+    if not isinstance(place, dict) or not isinstance(place.get("name"), str) or not 1 <= len(place["name"].strip()) <= 160:
+        return ["Give the location a short name."]
+    if place.get("surface") not in SURFACES or not within(place, LIGHT) or not all(colour(place.get(c)) for c in ("sky", "horizon", "ground")):
+        return ["Check the surface, lighting and hex colours of the location."]
+    layers = place.get("layers")
+    if not isinstance(layers, list) or not 1 <= len(layers) <= 12:
+        return ["Use 1 to 12 layers of scenery."]
+    for i, layer in enumerate(layers, 1):
+        if (not isinstance(layer, dict) or layer.get("kind") not in LANDMARKS or not colour(layer.get("colour"))
+                or type(layer.get("count")) is not int or not within(layer, LAYOUT)):
+            return [f"Location layer {i} needs a supported shape, colour and dimensions within {LAYOUT}."]
+    return []
+
+
 def story_schema(people, low, high):
     """`people` is how many characters, `low` and `high` how many lines.
 
-    The style is a word also when the idea asks for none. With null instead, 105B chose a style in 3 of 8 such ideas.
+    Choose the visual treatment and compose a location in the same pass as the story.
     """
-    character = _object(name=_TEXT, description=_TEXT)
+    character = _object(name=_TEXT, description=_TEXT, voice_brief=_TEXT)
     line = _object(who=_number(1, people) | {"type": "integer"}, **_acting(), meaning=_TEXT)
-    return _object(title=_TEXT, story=_TEXT, style=_one_of(["not_asked", *CATALOGUE["styles"]]), characters=_list(character, people, people), lines=_list(line, low, high))
+    return _object(title=_TEXT, story=_TEXT, style=_one_of(CATALOGUE["styles"]), conflict=_one_of(["fight", "conversation"]),
+                   setting=setting_schema(), characters=_list(character, people, people), lines=_list(line, low, high))
 
 
 def words_schema(line_ids, language):
@@ -342,6 +410,9 @@ def parts_schema():
     colours = {name: {"type": "string", "pattern": f"^{COLOUR.pattern}$"} for name in menu["colours"]}
     pieces = _list(_one_of(menu["pieces"]), 0, len(menu["pieces"]))
     # Naming the slot for every single wish is what makes the model admit that some have none.
-    places = [*slots, "pieces", *sliders, *colours, "nothing"]
+    point = _list(_number(-45, 45), 3, 3)
+    feature = _object(anchor=_one_of(ANCHORS), start=point, bend=point, end=point,
+                      **{k: _number(*limits) for k, limits in DETAIL.items()}, colour=colours["piece_colour"], mirror={"type": "boolean"})
+    places = [*slots, "pieces", "sculpt", *sliders, *colours, "nothing"]
     wishes = _list(_object(wish=_TEXT, expressed_by=_one_of(places), nearest=_TEXT), 1, 10)
-    return _object(wishes=wishes, parts=_object(**slots, pieces=pieces, **sliders, **colours))
+    return _object(wishes=wishes, parts=_object(**slots, pieces=pieces, sculpt=_list(feature, 0, 10), **sliders, **colours))
