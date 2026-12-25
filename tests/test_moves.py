@@ -51,3 +51,18 @@ def test_walking_in_ends_at_the_place_and_nothing_jumps():
 
 def test_hits_freeze_for_two_to_four_frames():
     assert all(MOVES[name]["stop"] in (2, 4) and MOVES[name]["contact"] < MOVES[name]["seconds"] for name in ATTACKS)
+
+
+def test_gestures_have_distinct_poses_and_return_to_rest():
+    poses = []
+    for name, move in MOVES.items():
+        if not move.get("gesture"):
+            continue
+        assert move["seconds"] == CATALOGUE["moves"][name]["seconds"]
+        assert sample(name, 0) == REST
+        for key, value in sample(name, move["seconds"]).items():
+            assert value == pytest.approx(REST[key])
+        pose = sample(name, .8)
+        assert pose != REST and pose not in poses
+        poses.append(pose)
+    assert len(poses) == 8

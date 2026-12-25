@@ -20,7 +20,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT), str(ROOT / "tools")]
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
-from PySide6.QtGui import QGuiApplication  # noqa: E402
+from PySide6.QtWidgets import QApplication  # noqa: E402
 
 import secret_scan  # noqa: E402
 from aniforge.app.captions import draw_captions  # noqa: E402
@@ -89,7 +89,7 @@ def git(*arguments):
 
 def pack(project, target, mode="preview"):
     finished = project / "render" / "out" / "preview"
-    QGuiApplication.instance() or QGuiApplication([])
+    QApplication.instance() or QApplication([])
     with tempfile.TemporaryDirectory() as temporary:
         folder = Path(temporary)
         seen = build_job(project, folder / "seen", "preview")

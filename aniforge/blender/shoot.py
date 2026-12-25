@@ -85,7 +85,9 @@ class Studio:
         scene.view_settings.view_transform = "Standard"
         scene.world.node_tree.nodes["Background"].inputs[0].default_value = (0, 0, 0, 1)
         scene.render.resolution_x, scene.render.resolution_y = job["resolution"]
-        use_style(job.get("style", "cel"), scene)
+        art = (job.get("setting") or {}).get("art")
+        self.hold = art["hold"] if art else 2
+        use_style(job.get("style", "cel"), scene, art)
         scene.render.resolution_percentage, scene.render.fps = 100, job["fps"]
         scene.render.image_settings.file_format, scene.render.image_settings.color_mode = "PNG", "RGB"
         self.sun = bpy.data.objects.new("sun", bpy.data.lights.new("sun", "SUN"))
@@ -104,7 +106,9 @@ class Studio:
             location(self.scenery, self.setting)
         else:
             courtyard(self.scenery)
-        self.people = {character["id"]: person(character, scene.collection, folder) for character in job["characters"]}
+        articulated = bool(self.setting) or any(MOVES[a["move"]].get("gesture")
+                                                 for shot in job.get("shots", []) for a in shot["actions"])
+        self.people = {character["id"]: person(character, scene.collection, folder, articulated) for character in job["characters"]}
 
     def portrait(self, name):
         """One character on its own, from head to foot, turned a little."""
@@ -120,9 +124,9 @@ class Studio:
         bpy.ops.render.render(write_still=True)
 
 
-def person(character, collection, folder):
+def person(character, collection, folder, articulated=False):
     if character["source"]["type"] == "maker":
-        return Person(character, collection)
+        return Person(character, collection, articulated)
     from imported import Imported
     return Imported(character, collection, folder)
 
@@ -202,22 +206,32 @@ class Shot:
             face, strength = self.acting["face"], self.shot["strength"]
         elif doing and MOVES[doing["move"]].get("face"):
             face, strength, blink = "hurt", 1.0, 0
+        if doing and not talking:
+            face = {"wave": "smile_soft_eyes", "celebrate": "smile_soft_eyes", "sway": "smile_soft_eyes",
+                    "bow": "low_brows_eyes_down", "wonder": "wide_eyes", "recoil": "wide_eyes",
+                    "think": "narrow_eyes_small_mouth"}.get(doing["move"], face)
         gap = .5 if doing and doing["move"] in ATTACKS and not talking else .35 if face == "hurt" else 0
         return {"face": face, "strength": strength, "mouth": mouth, "blink": blink, "look": 0, "gap": gap}
 
     def frame(self, number):
-        """Sets up one frame, counted from 0. Bodies move on every second frame, the camera on every one."""
-        t, held = number / FPS, number // 2 * 2 / FPS
+        """Sets up one frame, counted from 0. The body follows the chosen cadence, the camera moves every frame."""
+        # Keep attack contact on its original two-frame cadence.
+        hold = 2 if self.fight else self.studio.hold
+        t, held = number / FPS, number // hold * hold / FPS
         body = freeze(held, self.stops)
         fast = self.effects.names & {"speed_lines"} and not self.shot["actions"]
         for name, actor in self.actors.items():
             pose, face, doing = actor.part.at(body), self._face(name, actor, held, body), actor.part.doing(body)
             move = doing["move"] if doing else actor.part.base
-            if actor is self.speaker and self.acting and move not in ATTACKS and "gait" not in MOVES[move]:
+            if actor is self.speaker and self.acting and move not in ATTACKS and "gait" not in MOVES[move] and not MOVES[move].get("gesture"):
                 pose = speak(pose, self.acting["body"], self.shot["strength"], min(1, sum(face["mouth"].values())))
             if MOVES[move].get("tremble") and body - doing["start"] > .35:
                 pose["side"] += MOVES[move]["tremble"] * (1 if number // 2 % 2 else -1)
             fast = fast or move == "run" or move in ATTACKS and body - doing["start"] < MOVES[move]["contact"] + .2
+            if MOVES[move].get("gesture") and move != "think":
+                elapsed = body - doing["start"]
+                remaining = MOVES[move]["seconds"] - elapsed
+                face["open_hand"] = min(1, elapsed * 5, 1 if MOVES[move]["loop"] else max(0, remaining * 5))
             actor.stand(body, pose)
             strong = self.glow[0] is actor and "energy_glow" in self.effects.names and t >= self.glow[1]
             actor.person.show(face, held, 1.1 if strong else .35)

@@ -3,7 +3,7 @@
 import json
 from pathlib import Path
 
-from PySide6.QtWidgets import QFileDialog, QLineEdit
+from PySide6.QtWidgets import QCheckBox, QFileDialog, QLineEdit
 
 from .. import config
 from ..sarvam.budget import Ledger
@@ -31,6 +31,11 @@ class SettingsPage(Page):
         self.billing = label("", "warning")
         fields = form()
         fields.addRow("API key", row(self.key, button("Save key", self.save_key), stretch=self.key))
+        self.studio = QCheckBox("Use Token Factory for art and shots")
+        self.studio.clicked.connect(self.choose_studio)
+        fields.addRow("Director", self.studio)
+        fields.addRow("", label("Sarvam 105B writes and casts. GLM-5.3 Flash designs sets and characters. "
+                                "DeepSeek V4.1 Flash plans and edits shots. Turn off to use 105B alone.", "soft"))
         fields.addRow("Voice model", self.voice)
         self.rate = QLineEdit()
         self.rate.setPlaceholderText("Credits per 1,000 characters")
@@ -40,7 +45,7 @@ class SettingsPage(Page):
         sarvam.box.addLayout(fields)
         sarvam.add(self.key_state)
         sarvam.add(label("What is sent to Sarvam: your recordings, your ideas and scripts, character descriptions, and the made voices when their words are checked. "
-                         "Characters, pictures and videos stay on this computer. All voices in your films are AI-generated.", "soft"))
+                         "Only Review still sends one picture to GLM, after confirmation. Videos and 3D files stay local. All voices in your films are AI-generated.", "soft"))
 
         blender = Panel("Blender")
         self.path = QLineEdit()
@@ -54,6 +59,11 @@ class SettingsPage(Page):
         for panel in (sarvam, blender, money):
             column.addWidget(panel)
         column.addStretch(1)
+
+    def choose_studio(self):
+        config.save_settings(studio_models=self.studio.isChecked())
+        self.app.forget_sarvam()
+        self.app.refresh()
 
     def save_key(self):
         try:
@@ -102,6 +112,9 @@ class SettingsPage(Page):
     def refresh(self):
         settings, spent = config.settings(), Ledger().summary()
         self.key_state.setText("\u2713 A key is saved in the .env file on this computer." if config.api_key() else "No key yet. Paste yours above and press Save key. Samples open without one.")
+        self.studio.setChecked(settings.get("studio_models", True))
+        self.studio.setEnabled(not self.app.worker.busy)
+        self.voice.setEnabled(not self.app.worker.busy)
         choose(self.voice, settings["voice_model"])
         if not self.rate.hasFocus():
             try:

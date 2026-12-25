@@ -27,6 +27,16 @@ def load_project(folder):
     return json.loads((Path(folder) / "project.json").read_text(encoding="utf-8"))
 
 
+def design_inputs(project):
+    """The app's freshness check and the renderer cache share the same design revision."""
+    if "setting" in project:
+        return ["location-v2", project["setting"]]
+    if any(CATALOGUE["moves"].get(a["move"], {}).get("kind") == "gesture"
+           for shot in project["shots"] for a in shot.get("actions", [])):
+        return ["articulated-hands"]
+    return []
+
+
 def digest(data):
     if not isinstance(data, bytes):
         data = json.dumps(data, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode()
@@ -95,8 +105,7 @@ def build_job(project_dir, job_dir, mode="preview", shots=None):
     lines = {line["id"]: line for line in project["lines"]}
     style = project.get("style", DEFAULT_STYLE)
     styled = [] if style == DEFAULT_STYLE else [style]  # so films made before there were styles keep their keys
-    if "setting" in project:
-        styled.extend(["location-v1", project["setting"]])
+    styled.extend(design_inputs(project))
     job_shots, first_frame = [], 0
     for shot in map(full_shot, project["shots"]):
         line = lines.get(shot["line"])

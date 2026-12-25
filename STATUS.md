@@ -4,9 +4,16 @@ Updated 25 December 2026. Words used here: **works** (run for real), **failed**,
 
 ## Windows director branch
 
+- Windows regression run with Blender 5.3.1 passed 214 tests. One test using a Unix shell stand-in was skipped. Reopened both generated projects in the app and verified that each offers playback and an optional still review. A separate three-frame hold and custom profile rendered successfully.
+
+- Token Factory is enabled by default on this branch. Two original silent prompts ran twice on Windows using Sarvam 105B, GLM-5.3 Flash and DeepSeek V4.1 Flash. The first renders exposed unwanted fiery auras, clenched waving hands, lost ice detail and missing harbour landmarks. The revised renderer adds articulated hands, separate trouser colours, profile meshes, faceted ice, sailboats and lighthouses.
+- Blender 5.3.1 exported both revised scenes as 640×360 H.264 previews at 24 fps. The harbour comedy has 360 frames and the ice mystery has 357. Verified the frame counts, container durations, motion and absence of dialogue tracks in the render jobs. Both use a single actor and one location. These checks do not establish visual quality for arbitrary prompts.
+- GLM reviewed one confirmed test still. DeepSeek proposed `drift_slight` to follow the wave. The test left the original shot intact. The local token ledger estimated 0.87385 credits for the new model tests, including the two design passes and the review and edit. No paid speech request was made in those tests.
+- The new project fields and gestures require this branch's renderer. The shared format changes are local to this branch pending cross-platform review.
+
 - Verified two original ideas with Sarvam 105B and rendered four Blender 5.3.1 stills on Windows. The two characters received the same name, but their dimensions, hair, wardrobe and environments differ. Revised the framing and removed unwanted rain, then rendered again. The two Flash lines passed the transcription check. Estimated total including retries was 0.6414 credits rounded up.
 - A generated detail could collapse to a point. The director now omits invalid details and reports the omission. The maker still uses humanoid rigs, garment and hair foundations. It can miss visual details and produce intersecting accessories.
-- Verified preview selection, account billing, tags, length bounds and price reconciliation offline. No live preview audio or alternate director model was tested. Without a preview price, account-billed speech is tracked as characters outside the local credit total.
+- Verified preview selection, account billing, tags, length bounds and price reconciliation offline. The preview speech model has not been tested live. Without a preview price, account-billed speech is tracked as characters outside the local credit total.
 - Existing jobs without a setting use the courtyard. The new location and sculpt fields need matching app and renderer copies. Cross-platform comparison of these new designs is untested.
 
 ## G0 Checks, Mac side

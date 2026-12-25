@@ -1,11 +1,11 @@
-"""Screen 1: speak or type an idea. Sarvam 105B writes the script and the shots."""
+"""Screen 1: speak or type an idea. Sarvam writes the script and plans the shots."""
 
 from PySide6.QtCore import QSize, Qt
-from PySide6.QtWidgets import QGridLayout, QHBoxLayout, QLineEdit, QMessageBox, QProgressBar, QSpinBox, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QCheckBox, QGridLayout, QHBoxLayout, QLineEdit, QMessageBox, QProgressBar, QSpinBox, QVBoxLayout, QWidget
 
 from .. import config
 from ..sarvam import director
-from ..shared.formats import CATALOGUE, DEFAULT_STYLE
+from ..shared.formats import CATALOGUE, DEFAULT_STYLE, FPS
 from .recorder import MAX_SECONDS, Recorder
 from .scene import ART, Hero, PictureCard, PictureChoice
 from .store import Store, poster
@@ -93,11 +93,14 @@ class IdeaPage(Page):
         self.style = PictureChoice([(name, style["label"], ART / f"{name}.jpg") for name, style in CATALOGUE["styles"].items()])
         self.style.picked.connect(self.restyle)
         self.write = button("Write a new script", self.start, tip="Replaces the lines and shots of this project")
-        column.addWidget(label("Look", "heading"))
+        column.addWidget(label("Base look", "heading"))
         column.addWidget(self.style)
+        self.auto_style = QCheckBox("Choose the base look from my idea")
+        self.auto_style.setToolTip("Describe the palette, lighting, outlines and movement in your idea. Click a look to lock it.")
+        column.addWidget(self.auto_style)
         fields = QHBoxLayout()
         fields.setSpacing(16)
-        for text, field in (("First character speaks", self.first), ("Second character speaks", self.second), ("Film length, at most", self.length)):
+        for text, field in (("First character", self.first), ("Second character", self.second), ("Film length, at most", self.length)):
             name, pair = label(text, "soft", wrap=False), QVBoxLayout()
             name.setBuddy(field)
             pair.setSpacing(5)
@@ -106,6 +109,8 @@ class IdeaPage(Page):
             fields.addLayout(pair, 1)
         fields.addWidget(self.write, 0, Qt.AlignmentFlag.AlignBottom)
         column.addLayout(fields)
+        self.silent = QCheckBox("Silent film · tell the story through movement, without voice calls")
+        column.addWidget(self.silent)
 
         self.others = QWidget()
         films = QVBoxLayout(self.others)
@@ -124,12 +129,13 @@ class IdeaPage(Page):
         self.script.box.addLayout(name)
         self.location = TextBox(68, "Describe a new place, light and landmarks. Keep the cast and script.")
         self.location.setAccessibleName("Location direction")
-        self.location_store = None
+        self.location_store = self.script_mode = None
         self.redesign = button("Redesign location", self.rebuild_location)
         self.place_name = label("", "strong")
         self.script.add(self.place_name, self.location, row(self.redesign))
         self.lines = QWidget()
-        self.script.add(self.lines, label("You can change every line on the Shots screen.", "soft"))
+        self.script_hint = label("", "soft")
+        self.script.add(self.lines, self.script_hint)
         column.addWidget(self.script)
         column.addWidget(self.others)
         column.addStretch(1)
@@ -152,6 +158,7 @@ class IdeaPage(Page):
         offer(self.second, [("", "No second character"), *self.app.languages()])
 
     def restyle(self):
+        self.auto_style.setChecked(False)
         self.app.store.apply({**self.app.store.project, "style": self.style.value()})
         self.app.refresh()
 
@@ -183,12 +190,15 @@ class IdeaPage(Page):
         languages = [code for code in (self.first.currentData(), self.second.currentData()) if code]
         seconds = float(self.length.value())
 
+        chosen_style = None if self.auto_style.isChecked() else self.style.value()
+        brief = idea if not chosen_style else f"{idea}\nRequired visual style: {chosen_style}."
+        options = {"silent": True} if self.silent.isChecked() else {}
         existing = {c["id"]: c.get("source") for c in self.app.store.project["characters"]}
         missing = {}
 
         def write(tell):
             try:
-                script = director.write_script(self.app.sarvam(), idea, seconds, languages)
+                script = director.write_script(self.app.sarvam(), brief, seconds, languages, **options)
             except director.PlanError as error:
                 if "shots" not in (error.plan or {}):  # it failed before there was a film to correct
                     raise RuntimeError("Sarvam 105B could not turn this idea into a script. Try again, or describe it differently.") from None
@@ -207,6 +217,8 @@ class IdeaPage(Page):
 
         def done(answer):
             script, error = answer
+            if chosen_style:
+                script = {**script, "style": chosen_style}
             project = director.apply_script(self.app.store.project, script, idea)
             self.app.store.apply({**project, "max_seconds": seconds, "main_film": False})
             self.app.store.name_folder()
@@ -214,17 +226,23 @@ class IdeaPage(Page):
             self.app.refresh()
             if error and not isinstance(error, director.PlanError):
                 return self.app.fail(f"Script saved. Finish the designs on Characters. {error}")
-            chosen = f" The style closest to your description is {CATALOGUE['styles'][script['style']]['label']}." if script.get("style") else ""
+            chosen = f" Base look: {CATALOGUE['styles'][script['style']]['label']}." if script.get("style") else ""
             self.app.say(("The script is ready." if not error else "The script needs a few corrections. They are listed on the Shots screen.") + chosen)
 
-        self.app.run("Sarvam 105B is writing the script", write, done)
+        self.app.run("Planning the script, location and shots", write, done)
 
     def refresh(self):
         self.offer_languages()
         if self.location_store is not self.app.store:
             self.location.show_text("")
             self.location_store = self.app.store
+            self.auto_style.setChecked(True)
+            self.script_mode = None
         project = self.app.store.project
+        mode = bool(project["shots"] and not project["lines"])
+        if mode != self.script_mode:
+            self.silent.setChecked(mode)
+            self.script_mode = mode
         spoken = [c["language"] for c in project["characters"]]
         if spoken and spoken != self.spoken:  # as in the open film, until the user chooses something else for a new script
             choose(self.first, spoken[0])
@@ -238,7 +256,11 @@ class IdeaPage(Page):
         self.style.choose(project.get("style", DEFAULT_STYLE))
         names = {c["id"]: c["name"] for c in project["characters"]}
         self.redesign.setEnabled(not self.app.worker.busy)
-        self.place_name.setText(project.get("setting", {}).get("name", ""))
+        setting = project.get("setting", {})
+        art = setting.get("art")
+        details = f"   ·   {len(setting['layers'])} layers   ·   {FPS // art['hold']} poses/s" if art else ""
+        self.place_name.setTextFormat(Qt.TextFormat.PlainText)
+        self.place_name.setText(setting.get("name", "") + details)
         written = bool(project["shots"])
         self.headline.setTextFormat(Qt.TextFormat.PlainText if written else Qt.TextFormat.RichText)  # a title may come from a model or a file
         self.headline.setText(project["title"] if written else '<p style="line-height: 78%">Speak a scene.<br>Watch it become anime.</p>')
@@ -248,10 +270,14 @@ class IdeaPage(Page):
         self.script.setVisible(written)
         if not self.title.hasFocus():
             self.title.setText(project["title"])
+        self.script_hint.setText("You can change every line on the Shots screen." if project["lines"] else
+                                 "Silent film. Edit the gestures and cameras on the Shots screen.")
         self.lines = self._replaced(self.script, self.lines, [
             (names.get(l["who"], l["who"]), CATALOGUE["directions"].get(l["direction"], {}).get("label", "?"), l["text"], l["meaning"]) for l in project["lines"]])
         self.write.setVisible(bool(project["shots"]))
         self.write.setEnabled(not self.app.worker.busy)
+        for field in (self.silent, self.auto_style, self.style):
+            field.setEnabled(not self.app.worker.busy)
         self.show_projects(new=not project["shots"] and not project["idea"])
 
     @staticmethod

@@ -116,3 +116,28 @@ def test_speaker_is_reused_after_reload_and_recast_when_direction_changes(tmp_pa
     assert not reopened.add_take("line_02", other) and not reopened.line("line_04")["take"]
     reopened.undo()
     assert reopened.line("line_04")["take"] == first["id"]
+
+
+def test_art_and_sculpted_landmarks_are_bounded_and_cacheable(tmp_path):
+    art = dict(hold=3, threshold=.4, bloom=.1, outline="#111111", rim="#eeddee", saturation=.9)
+    layer = {**PLACE["layers"][0], "kind": "profile", "profile": [.7, .2, 1, .05]}
+    place = {**PLACE, "art": art, "layers": [layer]}
+    assert not formats.check_setting(place)
+    for change in (dict(hold=True), dict(hold=1.5), dict(hold=0), dict(saturation=2), dict(outline="x"), dict(bloom=float("nan"))):
+        assert formats.check_setting({**place, "art": {**art, **change}})
+    for bad in ([], [.1], [1] * 13, [.5, 1.01], [0, 1], [True, 1]):
+        assert formats.check_setting({**place, "layers": [{**layer, "profile": bad}]})
+    project = job.load_project(Path(formats.__file__).parent / "sample_project")
+    shot = {**project["shots"][0], "line": None, "actions": [], "effects": []}
+    project.update(lines=[], shots=[shot], setting=place)
+
+    def build():
+        (tmp_path / "project.json").write_text(json.dumps(project), encoding="utf8")
+        return job.build_job(tmp_path, tmp_path / "render", "preview")["shots"][0]
+
+    first = build()
+    assert first["audio"] is first["mouth"] is first["caption"] is None
+    art["hold"] = 1
+    second = build()
+    layer["profile"][0] = .1
+    assert len({first["key"], second["key"], build()["key"]}) == 3

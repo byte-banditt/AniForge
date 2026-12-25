@@ -6,10 +6,10 @@ Turns a job folder into pictures and a film. The app starts it, and [CONTRACT.md
 |---|---|
 | `render_job.py` | Start, progress, errors, reuse of finished frames |
 | `shoot.py` | One shot: who stands where, when a hit lands, every frame |
-| `moves.py` | The 20 moves and the body of each voice direction. Plain Python |
+| `moves.py` | The 28 moves and the body of each voice direction. Plain Python |
 | `people.py` | Skeleton solver, and the characters of the character maker: body, face, hair, cloth |
 | `imported.py` | Characters from `.vrm` files, versions 0 and 1 |
-| `stage.py` | Courtyard, 12 cameras, effects |
+| `stage.py` | Procedural sets, courtyard, 12 cameras, effects |
 | `look.py` | Two flat tones, outlines, impact frames, and the six anime styles |
 | `sounds.py` | Rain, swings, hits and falls, calculated without sound files, and the mix with the voices. Plain Python |
 | `film.py` | Frames, sound and captions to `film.mp4` |
@@ -17,7 +17,7 @@ Turns a job folder into pictures and a film. The app starts it, and [CONTRACT.md
 
 ## How it works
 
-- **Bodies move on every second frame, the camera on every frame.**
+- **The camera moves every frame.** Bodies hold a pose for one to three frames as directed, with a two-frame hold for combat and legacy scenes.
 - **A pose says where hands and feet are**, not how joints bend. So one move fits every size, and also an imported character.
 - **Every blow touches.** The attacker steps forward by the measured gap. A small fighter who cannot reach leaps. A block stops the blow at the hands, and a dodge makes it miss.
 - **Both bodies stand still for 2 or 4 frames at a hit.** Then the other one reacts with the `reaction` from the catalogue.

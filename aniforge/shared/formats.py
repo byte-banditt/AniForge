@@ -326,19 +326,25 @@ def _acting():
 
 
 LANDMARKS = ("tower", "house", "pagoda", "arch", "column", "wall", "beam", "pine", "tree", "bamboo", "peak",
-             "crystal", "rock", "lantern", "cloud", "sun", "moon", "stars", "water", "sign")
+             "crystal", "rock", "lantern", "cloud", "sun", "moon", "stars", "water", "sign", "sailboat", "lighthouse", "profile")
 SURFACES = ("stone", "wood", "grass", "sand", "snow", "metal", "water")
 LAYOUT = {"x": (-14, 14), "depth": (4, 24), "base": (-3, 14), "height": (.1, 18),
           "width": (.1, 20), "span": (0, 40), "count": (1, 24)}
 LIGHT = {"sun": (-75, 75), "ink": (.55, 1.8), "shade": (.3, 1.3)}
 
 
+ART = {"saturation": (.55, 1.3), "threshold": (.14, .62), "bloom": (0, .65), "hold": (1, 3)}
+
+
 def setting_schema():
     colour = {"type": "string", "pattern": f"^{COLOUR.pattern}$"}
     dimensions = {name: _number(*limits) for name, limits in LAYOUT.items()}
     dimensions["count"]["type"] = "integer"
-    layer = _object(kind=_one_of(LANDMARKS), colour=colour, **dimensions)
-    return _object(name=_TEXT, sky=colour, horizon=colour, ground=colour, surface=_one_of(SURFACES),
+    layer = _object(kind=_one_of(LANDMARKS), colour=colour, **dimensions,
+                    profile=_list(_number(.01, 1), 0, 12))
+    art = _object(outline=colour, rim=colour, **{k: _number(*limits) for k, limits in ART.items()})
+    art["properties"]["hold"]["type"] = "integer"
+    return _object(name=_TEXT, art=art, sky=colour, horizon=colour, ground=colour, surface=_one_of(SURFACES),
                    **{name: _number(*limits) for name, limits in LIGHT.items()}, layers=_list(layer, 1, 12))
 
 
@@ -353,6 +359,11 @@ def check_setting(place):
         return ["Give the location a short name."]
     if place.get("surface") not in SURFACES or not within(place, LIGHT) or not all(colour(place.get(c)) for c in ("sky", "horizon", "ground")):
         return ["Check the surface, lighting and hex colours of the location."]
+    if "art" in place:
+        art = place["art"]
+        if (not isinstance(art, dict) or not within(art, ART) or type(art.get("hold")) is not int
+                or not colour(art.get("outline")) or not colour(art.get("rim"))):
+            return ["Check ink and rim colours, shadow threshold, saturation, glow and held frames."]
     layers = place.get("layers")
     if not isinstance(layers, list) or not 1 <= len(layers) <= 12:
         return ["Use 1 to 12 layers of scenery."]
@@ -360,10 +371,15 @@ def check_setting(place):
         if (not isinstance(layer, dict) or layer.get("kind") not in LANDMARKS or not colour(layer.get("colour"))
                 or type(layer.get("count")) is not int or not within(layer, LAYOUT)):
             return [f"Location layer {i} needs a supported shape, colour and dimensions within {LAYOUT}."]
+        profile = layer.get("profile", [])
+        if (not isinstance(profile, list) or len(profile) > 12
+                or (layer["kind"] == "profile" and len(profile) < 2)
+                or any(not is_number(v) or not .01 <= v <= 1 for v in profile)):
+            return [f"Layer {i} needs 2 to 12 profile widths between .01 and 1 for a custom shape."]
     return []
 
 
-def story_schema(people, low, high):
+def story_schema(people, low, high, separate_set=False):
     """`people` is how many characters, `low` and `high` how many lines.
 
     Choose the visual treatment and compose a location in the same pass as the story.
@@ -371,7 +387,7 @@ def story_schema(people, low, high):
     character = _object(name=_TEXT, description=_TEXT, voice_brief=_TEXT)
     line = _object(who=_number(1, people) | {"type": "integer"}, **_acting(), meaning=_TEXT)
     return _object(title=_TEXT, story=_TEXT, style=_one_of(CATALOGUE["styles"]), conflict=_one_of(["fight", "conversation"]),
-                   setting=setting_schema(), characters=_list(character, people, people), lines=_list(line, low, high))
+                   **({} if separate_set else {"setting": setting_schema()}), characters=_list(character, people, people), lines=_list(line, low, high))
 
 
 def words_schema(line_ids, language):

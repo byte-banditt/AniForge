@@ -32,9 +32,9 @@ Then open **Settings** in the app, save your API key and check that Blender was 
 
 The bar at the bottom always says what comes next. Its burning yellow button does it, whatever screen is open. So you can press only that button from an idea to a finished preview, and use the four screens to change things.
 
-1. **Idea.** Describe the genre, cast and place. The director designs the cast and stages a scene. Use **Redesign location** to change the set while keeping the cast and script.
+1. **Idea.** Describe the genre, mood, clothing, location and lighting. Let the director pick a base look or click a look to keep it. For one actor, choose **No second character**. **Silent film** tells the story through action without speech requests. Use **Redesign location** to change the set while keeping the cast and script.
 2. **Characters.** Make a character from its description, then change it by hand. Or import a `.vrm` file whose licence allows it. Use **Voice direction** to describe delivery. **Listen** casts the role and records its first line.
-3. **Shots.** Change words, direction, camera, moves and effects. You can also ask for a change, such as "make this shot angrier". You see it before it is applied.
+3. **Shots.** Change words, direction, camera, moves and effects. You can also ask for a change, such as "make this shot angrier". You see it before it is applied. For feedback on a current render, choose **Review still** and confirm the picture. You can copy a suggestion into the change field, then use **Propose** to see the edit.
 4. **Export.** Render a fast preview, then the final 1080p video. You see the pictures while Blender draws them. Watch the film here and save it where you want.
 
 Shots and Export show the film as a strip: pictures, voices and moves, each as long as it lasts. Click a shot to choose it, or use the arrow keys. Drag the end of a shot to change its length. The **Length** field does the same.
@@ -48,18 +48,30 @@ If your system is set to show less motion, the app does not move by itself.
 | Model | Job |
 |---|---|
 | Saaras v4 | Writes down spoken ideas and changes, and checks the words of every made voice |
-| Sarvam 105B | Writes the script and shots, designs the set and cast, directs voices, proposes changes |
+| Sarvam 105B | Writes the script, translates lines and casts voices |
+| GLM-5.3 Flash | Designs character proportions, clothing, sculpted details, scenery and lighting. Reviews individual stills on request |
+| DeepSeek V4.1 Flash | Plans physical actions, camera moves and effects, and proposes shot edits |
 | Bulbul v4 Flash, or Sarvam's latest TTS model | Speaks the lines |
+
+The Token Factory option in **Settings** is on by default. Turn it off to use 105B alone for text planning and hide image review. Each request reserves credits at that model's input and output rates. A retry makes a separate reservation.
 
 The 700-credit local limit covers priced requests. Public installs use Flash. Preview access needs a private local configuration. Enter its credits per 1,000 characters in Settings. If the account owner explicitly enables account billing without a rate, speech is billed by Sarvam and counted separately in characters. The local limit cannot include those charges until you enter the rate. Check the Sarvam dashboard.
 
 ## Privacy and safety
 
 - Sent to Sarvam: your recordings, ideas, scripts, character descriptions, and the made voices when their words are checked.
-- Characters, pictures and videos stay on your computer.
+- Models, textures, videos and project files stay local. **Review still** sends the single confirmed image to GLM. The app copies the pixels into a new PNG up to 768 pixels per side and omits the project text, file path, audio and original metadata. You can cancel before upload.
 - All voices are AI-generated.
-- The app never runs code written by a model. Answers are checked against fixed lists before they are used.
+- The app never runs code written by a model. The app checks model answers against catalogues and numeric bounds before rendering.
 - Blender always starts with automatic scripts disabled. `.blend` files are refused, because they can contain scripts.
+
+## Art direction
+
+The six starting looks support per-film ink and rim colours, lighting, shadows, saturation, glow and pose timing. Manga keeps a monochrome screen. Describe landmarks and the foreground, middle distance and skyline. The director can combine scenery layers and draw new silhouettes using a sequence of widths. Generated designs and dimensions are saved in the project for later shots.
+
+For example, try a solo harbour dance in bright colours with auburn curls, teal jacket, yellow trousers and a goodbye wave. Then try a moonlit manga mystery with a pale bob, long dark coat, faceted ice and a startled reaction. Use **Silent film** for both.
+
+The current renderer supports one location per project and up to two humanoid characters. It builds from rigged foundations and bounded shapes. Hair, garments and gestures have a finite set of starting forms. It can miss details or produce intersecting geometry. Casting uses available speaker IDs with directed delivery.
 
 ## For developers
 

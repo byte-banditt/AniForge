@@ -95,9 +95,11 @@ def location(where, plan):
             x = layer["x"] + (i / (count - 1) - .5) * layer["span"] if count > 1 else layer["x"]
             y, z, w, h = (layer[k] for k in ("depth", "base", "width", "height"))
             # Keep the centre of elevated details inside the camera frustum. Root trees and buildings.
+            if kind == "sailboat" and abs(x) < .6 * w:
+                x = -.11 * (y + 4) if x < 0 else .11 * (y + 4)
             if kind in ("sun", "moon", "cloud", "stars", "sign", "lantern"):
                 z = max(.1, min(z, 1.1 + .15 * (y + 4) - h / 2))
-            elif kind not in ("beam", "wall"):
+            elif kind not in ("beam", "wall", "profile"):
                 z = min(0, z)
             if kind in ("peak", "tower", "tree", "pine", "bamboo", "crystal", "rock") and count > 1:
                 h *= rng.uniform(.68, 1.18)
@@ -138,9 +140,47 @@ def location(where, plan):
                         offset = (j - 3) / 8
                         main.append(ball((x + w * offset, y + rng.uniform(-.15, .15), z + h * (1 - ratio * (.42 + abs(offset)))),
                                          (w * .21, d / 2, h * ratio * rng.uniform(.24, .46)), 9, 6))
-            elif kind in ("peak", "crystal"):
+            elif kind == "profile" or (kind == "peak" and len(layer.get("profile", [])) >= 2):
+                widths = layer["profile"]
+                points = [(x, y, z + h * t) for t in np.linspace(0, 1, len(widths))]
+                main.append(tube(points, [(w * .5 * v, d * v) for v in widths], 12))
+            elif kind == "sailboat":
+                h = min(h, 1.1 + (y + 4) * .12)
+                dark.append(box((x, y, h * .09), (w * .65, d * .42, h * .18), -.5))
+                dark.append(box((x, y, h * .55), (.035, .035, h * .9)))
+                for side in (-1, 1):
+                    peak = h * (.95 if side < 0 else .78)
+                    sail = np.array([(x + side * w * .035, y, peak), (x + side * w * .045, y, h * .23),
+                                     (x + side * w * .43, y, h * .23)])
+                    (main if side < 0 else lights).append((sail, [(0, 1, 2)]))
+            elif kind == "lighthouse":
+                h = min(h, 1 + (y + 4) * .14)
+                for j in range(5):
+                    levels = (j, j + 1)
+                    (dark if j % 2 else main).append(tube([(x, y, h * .16 * k) for k in levels],
+                                                          [w * (.4 - .037 * k) for k in levels], 12))
+                dark.append(tube([(x, y, h * .78), (x, y, h * .82)], [w * .34] * 2, 12))
+                lights.append(tube([(x, y, h * .82), (x, y, h * .92)], [w * .2] * 2, 12))
+                dark.append(tube([(x, y, h * .92), (x, y, h)], [w * .32, .01], 12))
+            elif kind == "crystal":
+                # Show the tips and split each cluster into slanting facets even on a pale set.
+                h = min(h, (1.05 + (y + 4) * .14) * rng.uniform(.75, 1.12))
+                for side in (0, -1, 1):
+                    width = w * (.36 if not side else .19)
+                    height = h if not side else h * rng.uniform(.32, .71)
+                    lean = w * (side * .38 + rng.uniform(-.17, .17))
+                    cx, cy = x + side * w * .22, y - abs(side) * d * .54
+                    profile = layer.get("profile", [])
+                    if side or len(profile) < 2:
+                        profile = [1, .92, .79, .01]
+                    points, faces = tube([(cx + lean * t, cy, z + height * t) for t in np.linspace(0, 1, len(profile))],
+                                         [width * v for v in profile], 6)
+                    for index, face in enumerate(faces):
+                        group = (dark, main, main, dark, main, lights)[index % 6]
+                        group.append((points[list(face)], [tuple(range(len(face)))]))
+            elif kind == "peak":
                 shift = rng.uniform(-.22, .22) * w
-                main.append(tube([(x, y, z), (x, y, z + h * (.74 if kind == "crystal" else .23)),
+                main.append(tube([(x, y, z), (x, y, z + h * .23),
                                   (x + shift, y, z + h)], [(w * .6, d), (w * .44, d * .75), .018], 7))
             elif kind in ("house", "pagoda", "tower"):
                 if skyline and kind == "tower":
@@ -173,10 +213,16 @@ def location(where, plan):
                 dark.append(box((x, y, z + h), (w * 1.12, d * .7, h * .1), .14))
                 main.append(box((x, y, z + h * .81), (w, d * .35, h * .055)))
             elif kind == "water":
-                main.append(box((x, y, .004), (w, min(h, y), .006)))
-                for _ in range(36):
-                    lights.append(box((x + rng.uniform(-.46, .46) * w, y + rng.uniform(-.46, .46) * min(h, y), .01),
-                                      (w * rng.uniform(.01, .09), .018, .004)))
+                # A broad water layer stretches from the back of the acting area to the horizon.
+                near, far = (3.5, 32) if w >= 12 else (y - min(h, y) / 2, y + min(h, y) / 2)
+                main.append(box((x, (near + far) / 2, .004), (w, far - near, .006)))
+                for _ in range(64):
+                    lights.append(box((x + rng.uniform(-.46, .46) * w, rng.uniform(near, far), .01),
+                                      (w * rng.uniform(.01, .07), .062, .004)))
+            elif kind == "beam" and count > 1 and z == 0 and h <= 1:
+                main.append(box((x, y, h / 2), (w, d, h)))
+                if i == 0 and layer["span"] > 0:
+                    main.append(box((layer["x"], y, h), (layer["span"] + w, d, .06)))
             elif kind == "lantern":
                 lights.append(ball((x, y, z + h / 2), (w / 2, d / 2, h / 2)))
                 for level in (z, z + h):
@@ -193,11 +239,22 @@ def location(where, plan):
         if kind in ("house", "tower"):
             base = tint(base, .16)
         lit = (1, .72, .26, 1) if kind == "house" else colour
+        if kind == "lighthouse":
+            base = tuple(.72 + .28 * c for c in colour)
+            lit = (1, .8, .24, 1)
+        if kind == "water":
+            base, lit = colour, (.7, .9, 1, 1)
+        if kind == "crystal":
+            base = tint(base, .3)
         if kind in ("sun", "moon"):
             lit = tuple(.58 * v + .42 for v in colour)
-        for group, tone in ((main, base), (dark, tint(base, .38)), (lights, lit)):
+        shadow = (.55, .032, .024, 1) if kind == "lighthouse" else tint(base, .38)
+        for group, tone in ((main, base), (dark, shadow), (lights, lit)):
             if group:
-                mat = glow(kind, tone, 1.35) if group is lights else toon(kind, tone)
+                if kind == "water" and group is main:
+                    mat = painted(kind, tone, scale=.85, glow=.92)
+                else:
+                    mat = glow(kind, tone, 1.35) if group is lights else toon(kind, tone)
                 obj = mesh_object(kind, *join(group), mat, smooth=False, where=where)
                 obj.visible_shadow = False
 
@@ -226,8 +283,8 @@ def camera_plan(kind, people, focus, length, moment, directed=False):
         across = [p.root(t).x for p in people.values()]
         middle, broad = (min(across) + max(across)) / 2, max(across) - min(across)
         if directed:
-            height, aim = 1.15, 1.01
-        return Vector((middle, -min(7.6, max(5.65 if directed else 3.6, (broad + room) * 1.42)), height)), Vector((middle, 0, aim)), 40
+            height, aim = 1.65, 1.05
+        return Vector((middle, -min(7.6, max(6.45 if directed else 3.6, (broad + room) * 1.42)), height)), Vector((middle, 0, aim)), 40
 
     f = lambda t: t / length
     if kind == "wide_two":

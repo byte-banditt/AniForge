@@ -536,3 +536,63 @@ def test_a_finished_film_starts_and_a_refresh_does_not_stop_it(qt, window):
     assert page.stage.playing and page.player.position() >= 200 and page.strip.head > 0
     page.play_or_pause()
     assert not page.stage.playing and window.failures == []
+
+
+def test_still_review_checks_pixels_permission_and_current_shot(qt, window, monkeypatch):
+    from PySide6.QtGui import QImage
+    from aniforge.app.shots import review_image
+    store = window.store
+    page = shots(window, store.project["shots"][0]["id"])
+    job = store.build("still", [page.selected])
+    shot = job["shots"][0]
+    target = store.job_folder / "out/still" / f"{page.selected}-{shot['key'][:10]}.png"
+    target.parent.mkdir(exist_ok=True, parents=True)
+    image = QImage(1024, 512, QImage.Format.Format_RGB32)
+    image.fill(0)
+    image.setText("Author", "private metadata")
+    assert image.save(str(target))
+    store.remember_made(store.project, job)
+    window.refresh()
+    assert page.review.isEnabled()
+    sent = []
+    def review(api, data):
+        sent.append(data)
+        return {"observation": "Cropped", "suggestion": "Use a wide camera"}
+    monkeypatch.setattr(director, "review_still", review)
+    replies = iter([QMessageBox.StandardButton.Cancel, QMessageBox.StandardButton.Yes, QMessageBox.StandardButton.Yes])
+    monkeypatch.setattr(QMessageBox, "exec", lambda self: next(replies))
+    project = store.project
+    page.review.click()
+    assert not sent
+    page.review.click()
+    wait(qt, window)
+    picture = QImage.fromData(sent[0])
+    assert picture.width() == 768 and picture.height() == 384 and not picture.textKeys()
+    assert store.project is project and page.wish.text() == "Use a wide camera"
+    for path, fresh in ((target, False), (store.folder / "project.json", True)):
+        monkeypatch.setattr(store, "picture", lambda _: (path, fresh))
+        with pytest.raises(ValueError):
+            review_image(store, page.selected)
+    assert len(sent) == 1
+
+
+def test_silent_script_keeps_manual_look_and_resets_on_new_project(qt, window, monkeypatch):
+    page = window.pages["Idea"]
+    window.show_page("Idea")
+    film = window.store.project
+    def write(api, idea, seconds, languages, silent):
+        assert silent and "Required visual style: pastel" in idea
+        return {**film, "style": "manga", "lines": [], "shots": [{**film["shots"][0], "line": None}]}
+    monkeypatch.setattr(director, "write_script", write)
+    monkeypatch.setattr(QMessageBox, "question", lambda *a: QMessageBox.StandardButton.Yes)
+    page.style.cards["pastel"].click()
+    page.silent.setChecked(True)
+    page.start()
+    wait(qt, window)
+    assert not window.failures and window.store.project["style"] == "pastel" and not window.store.project["lines"]
+    assert window.store.lines_without_voice() == [] and window.next_step().name != "voices"
+    window.new_project()
+    assert not page.silent.isChecked() and page.auto_style.isChecked()
+    window.show_page("Settings")
+    window.pages["Settings"].studio.click()
+    assert config.settings()["studio_models"] is False and window._sarvam is None

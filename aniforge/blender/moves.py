@@ -35,7 +35,31 @@ def _attack(contact, seconds, limb, target, wind, hit, after=GUARD, hold=.10, st
     return {"seconds": seconds, "keys": keys, "contact": contact, "limb": limb, "target": target, "stop": stop}
 
 
+WAVE = pose(lh=(.35, .43, .55), tilt=-7, twist=9)
+BOW = pose(lean=33, nod=36, hips=(0, -.08, -.035), lh=(-.29, .48, -.68), rh=(-.32, .49, -.62))
+WONDER = pose(nod=-25, tilt=6, look=18, lean=-6, lh=(.32, .16, -.85), rh=(.28, .51, -.18))
+OFFER = pose(lean=9, nod=7, lh=(-.16, .85, -.27), rh=(-.16, .85, -.27))
+CHEER = pose(lh=(.44, .18, .84), rh=(.44, .18, .84), nod=-12, lean=-6)
+PONDER = pose(tilt=12, nod=14, look=-13, rh=(-.29, .35, .11), lh=(-.48, .41, -.36))
+DANCE = pose(bend=13, tilt=-13, twist=18, hips=(-.065, 0, -.06), lh=(.81, .33, .24), rh=(.32, .36, .72))
+FLINCH = pose(lean=-17, nod=-11, hips=(0, -.1, -.12), lh=(.06, .64, .07), rh=(.14, .59, .19))
+
+
+def gesture(seconds, *beats, loop=False):
+    return {"seconds": seconds, "keys": [(0, REST), *beats, (seconds, REST)], "loop": loop, "gesture": True}
+
+
 MOVES = {
+    "wave": gesture(1.95, (.38, WAVE), (.67, pose(WAVE, lh=(.05, .46, .63))), (.94, WAVE),
+                    (1.2, pose(WAVE, lh=(.01, .46, .63))), (1.48, WAVE)),
+    "bow": gesture(2.1, (.78, BOW), (1.3, pose(BOW, nod=41))),
+    "wonder": gesture(2.4, (.7, WONDER), (1.9, pose(WONDER, look=-18, tilt=-4))),
+    "offer": gesture(2.05, (.4, pose(lh=(-.15, .51, -.43), rh=(-.15, .51, -.43))), (.88, OFFER), (1.65, OFFER)),
+    "celebrate": gesture(1.95, (.28, pose(hips=(0, 0, -.14), lean=13)), (.66, CHEER), (1.04, pose(CHEER, bend=7)), (1.36, CHEER)),
+    "think": gesture(2.4, (.55, PONDER), (1.92, pose(PONDER, tilt=3, look=12))),
+    "sway": gesture(2.4, (.54, DANCE), (1.2, pose(hips=(0, 0, -.11), lh=(.5, .4, -.4), rh=(.5, .4, -.4))),
+                    (1.82, pose(DANCE, bend=-13, tilt=13, twist=-18, hips=(.065, 0, -.06), lh=DANCE["rh"], rh=DANCE["lh"])), loop=True),
+    "recoil": gesture(1.85, (.28, FLINCH), (.94, pose(FLINCH, tilt=-9, look=15))),
     "idle": {"seconds": 2.6, "keys": [(0, REST), (1.3, pose(hips=(0, 0, -.006), lean=3)), (2.6, REST)], "loop": True},
     "guard": {"seconds": 1.2, "keys": [(0, GUARD), (.6, pose(GUARD, hips=(0, .01, -.105), lh=(-.04, .63, -.14))), (1.2, GUARD)], "loop": True},
     "walk": {"seconds": 1.1, "gait": (.30, .10, 5, .30)},  # stride, foot lift, lean, arm swing

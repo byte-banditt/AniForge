@@ -211,6 +211,54 @@
       "label": "Power up",
       "clip": null,
       "seconds": null
+    },
+    "wave": {
+      "kind": "gesture",
+      "label": "Wave hello or goodbye",
+      "clip": null,
+      "seconds": 1.95
+    },
+    "bow": {
+      "kind": "gesture",
+      "label": "Bow in thanks or apology",
+      "clip": null,
+      "seconds": 2.1
+    },
+    "wonder": {
+      "kind": "gesture",
+      "label": "Look up in wonder",
+      "clip": null,
+      "seconds": 2.4
+    },
+    "offer": {
+      "kind": "gesture",
+      "label": "Offer both hands",
+      "clip": null,
+      "seconds": 2.05
+    },
+    "celebrate": {
+      "kind": "gesture",
+      "label": "Raise both arms in joy",
+      "clip": null,
+      "seconds": 1.95
+    },
+    "think": {
+      "kind": "gesture",
+      "label": "Pause with a hand at the chin",
+      "clip": null,
+      "seconds": 2.4
+    },
+    "sway": {
+      "kind": "gesture",
+      "label": "Sway and dance",
+      "clip": null,
+      "seconds": 2.4
+    },
+    "recoil": {
+      "kind": "gesture",
+      "label": "Step back in surprise",
+      "clip": null,
+      "seconds": 1.85
     }
   },
   "cameras": {
@@ -518,6 +566,10 @@
       "outfit_colour": {
         "label": "Outfit colour",
         "default": "#39465e"
+      },
+      "trouser_colour": {
+        "label": "Trouser colour",
+        "default": "#232338"
       },
       "piece_colour": {
         "label": "Extra pieces colour",

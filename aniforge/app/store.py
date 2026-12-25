@@ -11,7 +11,7 @@ from pathlib import Path
 from ..config import write_json
 from ..shared import formats
 from ..shared.formats import COLOUR, FPS, SAFE_FILE, is_id, is_number
-from ..shared.job import build_job, digest
+from ..shared.job import build_job, design_inputs, digest
 from ..voice.takes import MAX_TAKES, casting_key, said
 
 HOME = Path.home() / "AniForge"
@@ -253,7 +253,7 @@ class Store:
         shots = [s for s in project["shots"] if shot_id in (None, s["id"])]
         lines = [l for l in project["lines"] if shot_id is None or any(s.get("line") == l["id"] for s in shots)]
         return digest([project["title"] if shot_id is None else "", project.get("style", formats.DEFAULT_STYLE), project["seed"], shots, lines,
-                       [[c["id"], c["name"], c.get("source")] for c in project["characters"]], *([project["setting"]] if "setting" in project else [])])[:16]
+                       [[c["id"], c["name"], c.get("source")] for c in project["characters"]], *design_inputs(project)])[:16]
 
     def remember_made(self, project, job):
         """`project` is what Blender was given. The user may have gone on changing it since then."""

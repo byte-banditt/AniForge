@@ -10,7 +10,7 @@ from PySide6.QtWidgets import QCheckBox, QColorDialog, QFileDialog, QGridLayout,
 from ..config import write_json
 from ..sarvam import director
 from ..shared.formats import CATALOGUE, DEFAULT_STYLE, LANGUAGES, chosen_take
-from ..shared.job import digest
+from ..shared.job import design_inputs, digest
 from ..voice.takes import casting_key, make_take
 from . import vrm
 from .scene import Poster, colour_of
@@ -138,7 +138,7 @@ class Card(Panel):
             self.app.refresh()
             self.page.draw([self.id])
 
-        self.app.run("Sarvam 105B is designing the character", lambda tell: director.choose_parts(self.app.sarvam(), text), done)
+        self.app.run("Designing the character", lambda tell: director.choose_parts(self.app.sarvam(), text), done)
 
     def import_file(self):
         path, _ = QFileDialog.getOpenFileName(self, "Import a character", "", "Anime characters (*.vrm)")
@@ -172,7 +172,7 @@ class Card(Panel):
         source, style = self.character.get("source"), self.app.store.project.get("style", DEFAULT_STYLE)
         look = source if style == DEFAULT_STYLE else [source, style]
         if "setting" in self.app.store.project:
-            look = [look, self.app.store.project["setting"]]
+            look = [look, *design_inputs(self.app.store.project)]
         return self.app.store.place() / "characters" / f"{self.id}-{digest(look)[:10]}.png" if source else None
 
     def draw(self):
@@ -243,7 +243,8 @@ class Card(Panel):
                          "No picture yet" if path else "No look yet" if character.get("description") else "Describe the character below")
         self.redraw.setText("Show the new look" if shown else "Draw a picture")
         self.redraw_row.setVisible(path is not None and shown != path)
-        for one in (self.choose, self.redraw, self.try_voice):
+        self.try_voice.setEnabled(not busy and any(line["who"] == self.id for line in self.app.store.project["lines"]))
+        for one in (self.choose, self.redraw):
             one.setEnabled(not busy)
 
     def older_picture(self):
@@ -289,10 +290,10 @@ class CharactersPage(Page):
         def work(tell):
             sarvam = self.app.sarvam()
             for character in todo:
-                tell(self.app.progress, f"Sarvam 105B is choosing the look of {character['name']}")
+                tell(self.app.progress, f"Designing the look of {character['name']}")
                 tell(lambda pair: made(*pair), (character["id"], director.choose_parts(sarvam, character["description"])))
 
-        self.app.run("Sarvam 105B is choosing the look", work, lambda _: (self.app.refresh(), self.draw([c["id"] for c in todo])))
+        self.app.run("Designing the look", work, lambda _: (self.app.refresh(), self.draw([c["id"] for c in todo])))
 
     def draw(self, ids):
         """One picture for each of these characters. Without Blender the bar at the bottom says so."""

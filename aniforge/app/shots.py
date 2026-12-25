@@ -1,10 +1,11 @@
 """Screen 3: the storyboard. Every line and every shot can be changed here."""
 
-from PySide6.QtCore import QSignalBlocker, Qt, QUrl
-from PySide6.QtGui import QIcon
+from PySide6.QtCore import QBuffer, QIODevice, QSignalBlocker, Qt, QUrl
+from PySide6.QtGui import QIcon, QImage, QPixmap
 from PySide6.QtMultimedia import QAudioOutput, QMediaPlayer
-from PySide6.QtWidgets import QCheckBox, QDialog, QDialogButtonBox, QDoubleSpinBox, QGridLayout, QHBoxLayout, QLineEdit, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QCheckBox, QDialog, QDialogButtonBox, QDoubleSpinBox, QGridLayout, QHBoxLayout, QLineEdit, QMessageBox, QVBoxLayout, QWidget
 
+from .. import config
 from ..sarvam import director
 from ..shared import formats
 from ..shared.formats import CATALOGUE, full_shot
@@ -16,6 +17,29 @@ from .timeline import Timeline, clips
 from .ui import ICONS, Page, Panel, TextBox, button, choose, combo, form, label, row, set_slider, slider
 
 INSPECTOR = 424  # width of the fields beside the picture
+
+
+def review_image(store, shot_id):
+    picture, fresh = store.picture(shot_id)
+    if not picture or not fresh or not store.folder:
+        raise ValueError("Draw this shot first to review the current picture.")
+    path = picture.resolve()
+    root = (store.folder / "render" / "out").resolve()
+    if not root.is_relative_to(store.folder.resolve()) or not path.is_relative_to(root) or path.suffix.lower() != ".png":
+        raise ValueError("Choose a rendered PNG from this project.")
+    image = QImage(str(path), "PNG")
+    if image.isNull():
+        raise ValueError("Cannot open this still. Draw the shot again.")
+    if max(image.width(), image.height()) > 768:
+        image = image.scaled(768, 768, Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.SmoothTransformation)
+    # Copy only the pixels, dropping embedded paths, comments and other metadata.
+    image = image.convertToFormat(QImage.Format.Format_RGB32)
+    pixels = QImage(image.constBits(), image.width(), image.height(), image.bytesPerLine(), image.format())
+    buffer = QBuffer()
+    buffer.open(QIODevice.OpenModeFlag.WriteOnly)
+    if not pixels.save(buffer, "PNG"):
+        raise ValueError("Cannot prepare the picture for review.")
+    return bytes(buffer.data())
 
 
 def names(group):
@@ -140,7 +164,41 @@ class ShotsPage(Page):
         self.speak = SpeakButton(self.app, self.wish.setText, "Speak")
         self.propose = button("Propose", self.ask)
         panel.add(label("You see the change before anything happens.", "soft"), row(self.wish, self.speak.button, self.propose, stretch=self.wish), self.speak.meter)
+        self.review = button("Review still", self.review_still, tip="Send one current picture to GLM after confirmation")
+        panel.add(row(self.review))
         self.column.addWidget(panel)
+
+    def review_still(self):
+        self.commit()
+        store, shot_id = self.app.store, self.selected
+        project = store.project
+        try:
+            image = review_image(store, shot_id)
+        except (ValueError, OSError) as error:
+            return self.app.fail(str(error))
+        dialog = QMessageBox(self)
+        dialog.setWindowTitle("Review still")
+        dialog.setText("Send this picture to Sarvam GLM for feedback? This uses credits. No script or audio is sent.")
+        preview = QPixmap()
+        preview.loadFromData(image)
+        dialog.setIconPixmap(preview.scaledToWidth(280, Qt.TransformationMode.SmoothTransformation))
+        dialog.setStandardButtons(QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.Cancel)
+        dialog.setDefaultButton(QMessageBox.StandardButton.Cancel)
+        if dialog.exec() != QMessageBox.StandardButton.Yes:
+            return
+
+        def done(review):
+            if self.app.store.project is not project or self.selected != shot_id:
+                return self.app.say("Shot changed. The review was discarded.")
+            message = QMessageBox(self)
+            message.setWindowTitle("GLM still review")
+            message.setTextFormat(Qt.TextFormat.PlainText)
+            message.setText(f"{review['observation']}\n\n{review['suggestion']}\n\nCopy the suggestion into the change field?")
+            message.setStandardButtons(QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No)
+            if message.exec() == QMessageBox.StandardButton.Yes:
+                self.wish.setText(review["suggestion"])
+
+        self.app.run("Reviewing the still", lambda tell: director.review_still(self.app.sarvam(), image), done)
 
     def _picture_panel(self):
         panel = Panel("Picture")
@@ -321,7 +379,7 @@ class ShotsPage(Page):
                 self.wish.clear()
                 self.app.refresh()
 
-        self.app.run("Sarvam 105B is thinking about the change", work, done)
+        self.app.run("Planning the shot change", work, done)
 
     def approve(self, project, edit):
         old = full_shot(next(s for s in project["shots"] if s["id"] == edit["shot"]["id"]))
@@ -431,6 +489,8 @@ class ShotsPage(Page):
         self.draw_one.setText("Draw it again" if picture else "Draw this shot")
         self.draw_one.setVisible(not fresh)
         self.draw_one.setEnabled(not self.app.worker.busy)
+        self.review.setVisible(config.settings().get("studio_models", True))
+        self.review.setEnabled(bool(picture and fresh and not self.app.worker.busy))
         self.old.setText("" if fresh or not picture else "This picture is older than your last change.")
 
     def play_from(self, number):

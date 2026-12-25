@@ -1,4 +1,4 @@
-"""Every call to Sarvam goes through this file: Saaras, Sarvam 105B and the voice model."""
+"""Sarvam speech, text and vision requests with per-model credit reservations."""
 
 import base64
 import json
@@ -20,7 +20,10 @@ MAX_LISTEN_SECONDS = 30.0  # limit of the REST endpoint
 
 # Credits (rupees), pay-as-you-go, from docs.sarvam.ai/api/getting-started/pricing on 25 December 2026.
 LISTEN_PER_MINUTE = 0.49
-WRITE_IN_PER_MILLION, WRITE_OUT_PER_MILLION = 10.0, 25.0
+ARTIST = "glm5.3-flash"
+STORYBOARD = "deepseekv4.1-flash-1214"
+TOKEN_PRICES = {WRITER: (10, 25), ARTIST: (13.5, 45), STORYBOARD: (14, 55)}
+DEPARTMENTS = {"parts": ARTIST, "location": ARTIST, "review": ARTIST, "shots": STORYBOARD, "edit": STORYBOARD}
 
 
 class SarvamError(RuntimeError):
@@ -28,7 +31,7 @@ class SarvamError(RuntimeError):
 
 
 class Unfinished(SarvamError):
-    """Sarvam 105B stopped before its answer was complete, or left the agreed format. Worth one more try."""
+    """The model stopped before its answer was complete, or left the agreed format. Worth one more try."""
 
 
 _MEANING = {
@@ -39,10 +42,11 @@ _MEANING = {
 
 
 class Sarvam:
-    def __init__(self, key=None, ledger=None, voice_model=None, sdk=None):
+    def __init__(self, key=None, ledger=None, voice_model=None, sdk=None, studio=None):
         key = key if key is not None else config.api_key()
         if not key and sdk is None:
             raise SarvamError("Add your Sarvam API key in Settings first.")
+        self.studio = config.settings().get("studio_models", True) if studio is None else studio
         self._key = key
         self.ledger = ledger or Ledger()
         self.voice = voice_model or load_voice_model(config.settings()["voice_model"])
@@ -87,33 +91,48 @@ class Sarvam:
 
     # --- Sarvam 105B: writing and directing ---
 
-    def write(self, messages, name, schema, max_tokens, purpose="app"):
+    def write(self, messages, name, schema, max_tokens, purpose="app", *, picture=None):
         """Ask for an answer in a fixed JSON format. The caller still checks the content.
 
-        The format only limits what 105B can write, it does not tell the model what is expected.
+        The format only limits what the model can write, it does not tell the model what is expected.
         Without the schema in the text, answers often got stuck and were cut off.
         """
         first, *rest = messages
         messages = [{**first, "content": f"{first['content']}\n\nAnswer with one JSON object that follows this JSON schema:\n{json.dumps(schema)}"}, *rest]
-        size = sum(len(m["content"].encode()) for m in messages)
-        worst = size / 2 * WRITE_IN_PER_MILLION / 1e6 + max_tokens * WRITE_OUT_PER_MILLION / 1e6
+        model = DEPARTMENTS.get(name, WRITER) if self.studio else WRITER
+        incoming, outgoing = TOKEN_PRICES[model]
+        if model == ARTIST:
+            max_tokens += 1600  # GLM bills its reasoning from the same output allowance.
+        size = len(json.dumps(schema).encode()) + sum(len(m["content"].encode()) + 32 for m in messages)
+        if picture is not None:
+            if model != ARTIST or name != "review" or not picture.startswith(b"\x89PNG\r\n\x1a\n"):
+                raise ValueError("Still review requires the studio models and a PNG.")
+            width, height = (int.from_bytes(picture[i:i+4], "big") for i in (16, 20))
+            if not (0 < width <= 768 and 0 < height <= 768 and len(picture) <= 2500000):
+                raise ValueError("Use a preview image up to 768 pixels per side.")
+            url = "data:image/png;base64," + base64.b64encode(picture).decode("ascii")
+            messages[-1] = {"role": "user", "content": [{"type": "text", "text": messages[-1]["content"]},
+                                                         {"type": "image_url", "image_url": {"url": url}}]}
+            size += 4096
+        worst = (size * incoming + max_tokens * outgoing) / 1e6
 
         def send(settle):
             reply = self._sdk.chat.completions_v2(
-                model=WRITER, messages=messages, max_tokens=max_tokens, temperature=0.6, reasoning_effort="low",
+                model=model, messages=messages, max_tokens=max_tokens, temperature=0.6,
+                reasoning_effort="none" if model == STORYBOARD else "low",
                 response_format={"type": "json_schema", "json_schema": {"name": name, "schema": schema, "strict": True}},
                 request_options={"max_retries": 0, "timeout_in_seconds": 60})
             if reply.usage:
-                settle(reply.usage.prompt_tokens * WRITE_IN_PER_MILLION / 1e6 + reply.usage.completion_tokens * WRITE_OUT_PER_MILLION / 1e6)
+                settle((reply.usage.prompt_tokens * incoming + reply.usage.completion_tokens * outgoing) / 1e6)
             return reply.choices[0]
 
-        choice = self._call(f"{WRITER}, {name}", worst, purpose, send)
+        choice = self._call(f"{model}, {name}", worst, purpose, send)
         if choice.finish_reason == "length":
-            raise Unfinished("The answer from Sarvam 105B was cut off. Try again, or try a shorter idea.")
+            raise Unfinished(f"The answer from {model} was cut off. Try again, or try a shorter idea.")
         try:
             return json.loads(choice.message.content)
         except (TypeError, ValueError):
-            raise Unfinished("Sarvam 105B did not answer in the agreed format. Try again.") from None
+            raise Unfinished(f"{model} did not answer in the agreed format. Try again.") from None
 
     # --- The voice model: acting ---
 

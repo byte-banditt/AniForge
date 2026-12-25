@@ -24,11 +24,19 @@ STYLES = {
 STYLE = dict(CEL)
 
 
-def use_style(name, scene):
+def use_style(name, scene, art=None):
     """Call it once the size of the picture is set, and before anything is drawn, because the materials read STYLE."""
     if name not in STYLES:
         raise ValueError(f"The style {name!r} is not known. This job was made by another version of AniForge.")
     STYLE.update({**CEL, **STYLES[name]})
+    if art:
+        if STYLE["dots"]:
+            # Leave space for midtones on pale sets before applying the halftone screen.
+            STYLE.update(gain=(.89, .89, .89), lift=(.015, .015, .015))
+        STYLE.update(ink=linear(art["outline"]), rim=linear(art["rim"]), lit=art["threshold"],
+                     colour=STYLE["colour"] * art["saturation"], bloom=0 if STYLE["dots"] else art["bloom"])
+    else:
+        STYLE.pop("rim", None)
     if any(STYLE[part] != CEL[part] for part in ("colour", "gain", "lift", "bloom", "dots")):
         scene.compositing_node_group = _finished_picture(scene.render.resolution_x)
 
@@ -79,7 +87,11 @@ def _dots(nodes, picture, size, wide):
     raster.node.inputs[2].default_value = .44  # from .12 to .76: what is darker is black, what is lighter is white
     edge = nodes.math("MULTIPLY_ADD", nodes.math("SUBTRACT", grey, raster), 6)
     edge.node.inputs[2].default_value = .5
-    return nodes.math("MINIMUM", nodes.math("MAXIMUM", edge, 0), 1)
+    screen = nodes.math("MINIMUM", nodes.math("MAXIMUM", edge, 0), 1)
+    if "rim" in STYLE:
+        # Keep small facial features readable on directed sets at preview resolution.
+        return nodes.math("ADD", nodes.math("MULTIPLY", screen, .42), nodes.math("MULTIPLY", grey, .58))
+    return screen
 
 
 def linear(colour):
@@ -157,7 +169,7 @@ def _toon():
     edge = nodes.math("GREATER_THAN", nodes.add("LayerWeight", .5).outputs["Facing"], .80)
     up = nodes.math("GREATER_THAN", nodes.add("SeparateXYZ", nodes.add("NewGeometry").outputs["Normal"]).outputs[2], .15)
     rim = nodes.math("MULTIPLY", nodes.math("MULTIPLY", edge, up), start.outputs["Rim"])
-    _finish(nodes, end, nodes.mix(rim, colour, (.62, .74, 1, 1)), lit)
+    _finish(nodes, end, nodes.mix(rim, colour, STYLE.get("rim", (.62, .74, 1, 1))), lit)
     return nodes.tree
 
 

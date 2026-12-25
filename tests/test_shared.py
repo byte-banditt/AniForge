@@ -29,7 +29,7 @@ def test_film_draft_matches_the_spec():
 
 def test_catalogue_ids_agree_with_each_other():
     c = formats.CATALOGUE
-    assert len(c["moves"]) == 20 and len(c["directions"]) == 8
+    assert len(c["moves"]) == 28 and len(c["directions"]) == 8
     for d in c["directions"].values():
         assert d["camera"] in c["cameras"] and set(d["effects"]) <= set(c["effects"])
     for m in c["moves"].values():

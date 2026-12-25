@@ -36,6 +36,11 @@ class Ledger:
                 try:
                     os.close(os.open(lock, os.O_CREAT | os.O_EXCL))
                     break
+                except PermissionError:
+                    # Windows briefly denies access while another process is deleting the lock.
+                    if os.name != "nt":
+                        raise
+                    time.sleep(.05)
                 except FileExistsError:
                     try:
                         if time.time() - lock.stat().st_mtime > 10:  # left behind by a crash

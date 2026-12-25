@@ -21,6 +21,7 @@ job/
 |---|---|
 | `mode`, `resolution`, `fps` | `still` is one picture per shot, `preview` is small, `final` is 1920×1080 |
 | `style` | One name from `styles` in `catalogue.json`: how the whole film is drawn. Without it: `cel` |
+| `setting` | Optional location plan with `layers` and optional `art`. Validate with `check_setting` |
 | `render` | The shot IDs to render in this run. Other shots are only listed for timing |
 | `characters[].source` | `{"type": "maker", "parts": {...}}` or `{"type": "vrm", "file": "characters/..."}` |
 | `shots[].frames`, `first_frame` | Shot length, and its place in the film |
@@ -37,7 +38,11 @@ Each list has one value from 0 to 1 per frame. All zero means closed.
 
 Projects without a setting retain the original courtyard. With a setting, the renderer builds the location from validated layers, lighting, ground and sky. Each shot key includes the complete setting. A solo actor faces toward the camera on a directed set.
 
-Maker designs store the final slider values and optional sculpted details in the project. Each detail has three control points in centimetres relative to its bone, a width, tip radius, thickness ratio, colour and mirror flag. The renderer never executes code from a design. Use the same renderer revision on both computers for these jobs.
+A location can have 1 to 12 layers. A `profile` landmark stores 2 to 12 width fractions from 0.01 to 1, sampled from its base to its top. Peaks and crystals may also use these widths. Optional `art` specifies outline and rim colours, saturation, shadow threshold, bloom and an integer pose hold of 1 to 3 frames. Combat retains its two-frame hold. The camera updates at 24 fps.
+
+Silent films have an empty `lines` list. Their shots have null line, audio, mouth and caption fields. Gesture stills sample the action so shorter movements remain visible. No audio take is required for these shots.
+
+Maker designs store the final slider values and optional sculpted details in the project. An optional `trouser_colour` separates trousers from the upper garment. Each detail has three control points in centimetres relative to its bone, a width, tip radius, thickness ratio, colour and mirror flag. The renderer never executes code from a design. Use the same renderer revision on both computers for these jobs.
 
 ## What the Windows side delivers
 
@@ -82,4 +87,4 @@ Exit code 0 means everything asked for is on disk.
 
 ## Values the Windows side fills in
 
-`catalogue.json` has `null` where something must be measured: `clip` and `seconds` for all 20 moves, and `contact` and `reach` for the 7 attacks. In `parts`, set `verified` to `true` once an item has been loaded and its licence page is saved.
+`catalogue.json` has `null` where something must be measured: `clip` and `seconds` for the original 20 moves, and `contact` and `reach` for the 7 attacks. Eight additional procedural gestures have durations in the catalogue and need no external clip. In `parts`, set `verified` to `true` once an item has been loaded and its licence page is saved.

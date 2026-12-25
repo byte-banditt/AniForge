@@ -292,7 +292,8 @@ def hair_strand(root, way, fall, length, width, bend=0.0, rows=8):
 
 
 class Person(Body):
-    def __init__(self, character, collection):
+    def __init__(self, character, collection, articulated=False):
+        self.articulated = articulated
         self.parts = parts = character["source"]["parts"]
         self.id, self.where = character["id"], collection
         # Old projects keep their original strand pattern. A new design carries its own geometry.
@@ -394,6 +395,8 @@ class Person(Body):
         if "hem" in self.parts:
             zones.extend([("panel", tint(cloth, .19), CLOTH_SHADE, None),
                           ("piping", trim, CLOTH_SHADE, None)])
+        if "trouser_colour" in self.parts:
+            zones.append(("trousers", linear(self.parts["trouser_colour"]), CLOTH_SHADE, None))
         if "gloves" in self.parts["pieces"]:
             zones.append(("glove", colour["piece_colour"], CLOTH_SHADE, None))
         self.skin = toon(f"{self.id} skin", colour["skin_colour"], SKIN_SHADE, .25, zones)
@@ -445,16 +448,32 @@ class Person(Body):
         palm *= -np.sign(palm[0]) / np.linalg.norm(palm)
         spot = lambda far, forward, inward: wrist + (out * far + np.array((0, -1, 0)) * forward + palm * inward) * big
         shapes = [tube([spot(f, 0, .002) for f in (-.012, .008, .030, .052)], [(.020 * big, .024 * big), (.021 * big, .029 * big), (.020 * big, .036 * big), (.017 * big, .036 * big)], 14)]
+        relaxed = list(shapes)
         for i in range(4):
             y = .0265 - .0175 * i
             size = (.0112 - .0008 * abs(i - 1)) * big
+            length = (.074, .082, .075, .061)[i]
+            relaxed.append(tube([spot(.04 + length * t, y * (1 + .48 * t), -.005 + .015 * t * t)
+                                 for t in np.linspace(0, 1, 6)], [size, size, size, size * .94, size * .8, size * .45], 10))
             shapes.append(tube([spot(*p) for p in ((.040, y, -.008), (.066, y, -.009), (.080, y, .004), (.078, y, .020), (.060, y, .028), (.046, y, .022))], [size] * 6, 10))
         shapes.append(tube([spot(*p) for p in ((.012, .026, .006), (.034, .040, .016), (.056, .034, .032), (.066, .012, .036))], [.013 * big, .0125 * big, .0115 * big, .0095 * big], 10))
-        points, faces = melt(join(shapes), .0048)
+        relaxed.append(tube([spot(*p) for p in ((.012, .026, .006), (.032, .045, .015), (.047, .055, .02), (.062, .061, .024))],
+                            [.013 * big, .0125 * big, .0115 * big, .008 * big], 10))
+        # Keep matching rings along each finger so both poses use the same skinned mesh.
+        points, faces = join(shapes) if self.articulated else melt(join(shapes), .0048)
+        opened, _ = join(relaxed)
+        self.fingers = []
         for side, shape in (("left", (points, faces)), ("right", mirrored((points, faces)))):
             glove = np.full(len(points), 1.0)
             hand = mesh_object(f"{self.id} {side} hand", *shape, self.skin, attributes={"cloth": -glove, "boot": -glove, "glove": glove}, where=self.where)
             self.dress(hand, {f"{side}Hand": 1.0})
+            if not self.articulated:
+                continue
+            hand.shape_key_add(name="Fist")
+            key = hand.shape_key_add(name="Open palm")
+            target = opened if side == "left" else opened * (-1, 1, 1)
+            key.data.foreach_set("co", target.astype(np.float32).ravel())
+            self.fingers.append(key)
 
     def _body(self):
         s, o, r, b = self.shape, self.outfit, self.rest, self.build
@@ -505,6 +524,8 @@ class Person(Body):
         boot = o["boots"] - points[:, 2]
         self.neck_line = neck
         attributes = {"cloth": cloth, "boot": boot, "glove": np.where(down_arm >= 0, (down_arm - .80) * span * 2, -1)}
+        if "trouser_colour" in self.parts:
+            attributes["trousers"] = np.minimum(s["spine"] - .035 - points[:, 2], -boot)
         if "hem" in self.parts:
             x, y, z = points.T
             waist = s["spine"]
@@ -727,7 +748,7 @@ class Person(Body):
                         a = 2 * math.pi * (i + .5 * row) / count
                         radius = .09 - .018 * row
                         centre = np.array((radius * math.sin(a), -radius * math.cos(a),
-                                           .012 + row * .035 + .034 * math.cos(a) + jitter(.01))) * k
+                                           .012 + row * .035 + .056 * math.cos(a) + jitter(.01))) * k
                         size = (.032 + jitter(.006)) * k * volume
                         curl = ball(centre, (size, size, size * long), 10, 7)
                         locks.append((curl, np.full(len(curl[0]), .2)))
@@ -828,6 +849,8 @@ class Person(Body):
     # --- every new pose ---
 
     def express(self, face):
+        for key in self.fingers:
+            key.value = face.get("open_hand", 0)
         drawing = [self._lay(points, layer) for _, points, layer, _ in self._draw(face)]
         move_points(self.face, np.concatenate(drawing) + self.head_centre)
 

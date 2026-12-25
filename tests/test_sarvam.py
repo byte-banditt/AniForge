@@ -53,7 +53,7 @@ class FakeSdk:
 @pytest.fixture
 def make(tmp_path):
     def build(*answers, error=None, voice=None, **limits):
-        return Sarvam(key="secret-key", ledger=Ledger(tmp_path / "ledger.jsonl", **limits), voice_model=voice or Flash(), sdk=FakeSdk(answers, error))
+        return Sarvam(key="secret-key", ledger=Ledger(tmp_path / "ledger.jsonl", **limits), voice_model=voice or Flash(), sdk=FakeSdk(answers, error), studio=False)
     return build
 
 
@@ -352,3 +352,55 @@ def test_account_billed_preview_with_directed_speech(make, tmp_path, monkeypatch
 ])
 def test_a_description_is_about_one_person(given, kept):
     assert director._one_person(given) == kept
+
+
+def test_studio_silent_film_routes_and_bills_each_model(make):
+    from test_direction import PLACE
+    story = {**STORY, "lines": [], "conflict": "conversation", "style": "manga", "characters": STORY["characters"][:1]}
+    plan = {slot: raw_shot(slot, actions=[{"who": "tara", "move": move, "start": 0}], effects=["energy_glow"])
+            for slot, move in zip(("opening", "visual_1", "visual_2", "visual_ending"), ("walk", "wonder", "think", "bow"))}
+    api = make(story, PLACE, plan, {}, {})
+    api.studio = True
+    script = director.write_script(api, "Through ice", 15, ["hi-IN"], silent=True)
+    assert script["lines"] == [] and len(script["shots"]) == 4
+    assert all(not s["effects"] and s["line"] is None for s in script["shots"])
+    assert not check_project(director.apply_script(new_project(), script, "Through ice"))
+    for name in ("parts", "edit"):
+        api.write([{"role": "system", "content": "test"}], name, {}, 100)
+    sent = api._sdk.sent
+    assert [r["model"] for r in sent] == ["sarvam-105b", "glm5.3-flash", "deepseekv4.1-flash-1214",
+                                           "glm5.3-flash", "deepseekv4.1-flash-1214"]
+    assert [r["reasoning_effort"] for r in sent] == ["low", "low", "none", "low", "none"]
+    assert api.ledger.summary()["spent"] == pytest.approx(.06 + 2 * .1035 + 2 * .124)
+
+
+def test_review_is_one_bounded_glm_request(make):
+    from PySide6.QtCore import QBuffer, QIODevice
+    from PySide6.QtGui import QImage
+    picture = QImage(48, 32, QImage.Format.Format_RGB32)
+    picture.fill(0)
+    output = QBuffer()
+    output.open(QIODevice.OpenModeFlag.WriteOnly)
+    assert picture.save(output, "PNG")
+    data = bytes(output.data())
+    valid = {"observation": "Face cropped", "suggestion": "Pull back"}
+    api = make(valid, {}, {**valid, "suggestion": "a" * 321})
+    with pytest.raises(ValueError):
+        director.review_still(api, data)
+    api.studio = True
+    for bad in (b"bad", data[:16] + (769).to_bytes(4, "big") + data[20:]):
+        with pytest.raises(ValueError):
+            director.review_still(api, bad)
+    assert not api._sdk.sent
+    assert director.review_still(api, data) == valid
+    sent, = api._sdk.sent
+    assert sent["model"] == "glm5.3-flash"
+    assert sent["messages"][-1]["content"][1]["image_url"]["url"].endswith(base64.b64encode(data).decode())
+    for _ in range(2):
+        with pytest.raises(ValueError, match="incomplete"):
+            director.review_still(api, data)
+    assert len(api._sdk.sent) == 3
+    api.ledger.limit = 0
+    with pytest.raises(BudgetError):
+        director.review_still(api, data)
+    assert len(api._sdk.sent) == 3

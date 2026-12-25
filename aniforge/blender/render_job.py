@@ -68,7 +68,14 @@ def render_frames(studio, shot, catalogue, place):
 def render_still(studio, shot, catalogue, target):
     scene = Shot(studio, shot, catalogue)
     try:
-        for number in range(shot["frames"] // 2 + 1):
+        frame = shot["frames"] // 2
+        for action in shot["actions"]:
+            move = catalogue["moves"][action["move"]]
+            if move["kind"] == "gesture":
+                # A short gesture may already have ended at the middle of the shot.
+                frame = min(shot["frames"] - 1, round((action["start"] + move["seconds"] * .42) * studio.scene.render.fps))
+                break
+        for number in range(frame + 1):
             scene.frame(number)
         save(studio, target)
     finally:
