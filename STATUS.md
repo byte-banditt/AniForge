@@ -70,7 +70,8 @@ These are first takes with the default voices. Nobody has listened to them, and 
 | Character parts from a description | Works. Wishes that are not in the list, such as a spear, are reported |
 | Import of `.vrm`, versions 0 and 1 | Works, also with real characters from outside. Both pixiv characters were imported in the app window with its own buttons and licence question, drawn, and rendered as a preview of the sample: once both, once one of them with one of ours. They move, speak and fight. A script pressed the buttons and gave the file path, so the Mac's file dialog itself was not used |
 | Look of Tara, Rudra, the first shot and the film's style | Approved on 25 December by the Mac side's owner, who reports that the Windows side approved too. Rudra has grey hair now, because he is the older teacher. His face still looks young. The sample scene keeps his dark hair |
-| Tara and Rudra made in the app | **Not done.** The agent wrote their parts into a file (`tools/make_samples.py`), and nobody made them on the Characters screen from a description. G3 needs that |
+| Tara and Rudra made in the app | Works, so G3 is done. A script typed both descriptions on the Characters screen. Sarvam 105B chose body, hair, extra pieces and Tara's sizes and outfit as approved. The rest was set with the app's own menu, sliders and colour dialog: 5 changes for Tara, 10 for Rudra. The parts, the pictures and all 15 shots are exactly the approved ones |
+| 105B and the outfits | **Weak:** the list calls them only "Outfit 1" to "Outfit 4", so 105B gave Rudra the short coat instead of the long one, 3 of 3 times. With plain names it was right 2 of 2 times. See the proposal in `aniforge/blender/README.md` |
 | Look of an imported face | **Not good yet:** in close-ups the shadow on the face has ragged edges around nose and mouth |
 | Recording with the microphone | Untested |
 | Character pictures, stills, preview | Work from the app window. Final video: see G2 |
@@ -119,11 +120,12 @@ This was done by the same agent that wrote the app. G7 still needs a fresh revie
 
 ## Credits
 
-13.4 of 700 used, counted by the app from the price list. Not yet compared with the Sarvam dashboard.
+13.6 of 700 used, counted by the app from the price list. Not yet compared with the Sarvam dashboard.
 
 ## Waiting for people
 
-- Both sides: write the two proposals of `aniforge/blender/README.md` into `aniforge/shared/`. The Windows review supports both (caption pictures, lengths of the moves).
+- Both sides: agree to the new proposal for outfit names in `aniforge/blender/README.md`.
+- Both sides: write the first two proposals of `aniforge/blender/README.md` into `aniforge/shared/`. The Windows review supports both (caption pictures, lengths of the moves).
 - Owner: preview model ID, tags, voices and price in `preview.local.json`, and approval of further downloads (VRM add-on, moves).
 - Fluent speakers: approve the Hindi and Marathi film lines and the two test sentences.
 - Listeners: three per language for the voice test.

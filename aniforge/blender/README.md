@@ -74,6 +74,15 @@ These need a change in `shared/`, so they are only proposals:
 | `get_up` | 3.2 | |
 | `power_up` | 1.1 | |
 
+3. **Names of the outfits** in `catalogue.json`. "Outfit 1" to "Outfit 4" tell neither the user nor Sarvam 105B what they look like. Asked for a long brown coat, 105B chose the short one 3 of 3 times. With these names it chose the long one 2 of 2 times, and the sleeveless top when asked for it.
+
+| ID | `label` |
+|---|---|
+| `outfit_1` | Short coat, high boots |
+| `outfit_2` | Long wide coat |
+| `outfit_3` | Sleeveless top, trousers |
+| `outfit_4` | Loose jacket, low boots |
+
 ## The same job on the other laptop
 
 ```bash
