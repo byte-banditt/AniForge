@@ -329,6 +329,10 @@ class Person(Body):
         data = bpy.data.armatures.new(self.id)
         armature = bpy.data.objects.new(self.id, data)
         self.where.objects.link(armature)
+        # Blender edits every selected skeleton at once, and an imported one is still selected. Its bones would be made anew,
+        # and the ones that its Body holds would be gone.
+        for thing in bpy.context.selected_objects:
+            thing.select_set(False)
         bpy.context.view_layer.objects.active = armature
         bpy.ops.object.mode_set(mode="EDIT")
         parents = {"spine": "hips", "chest": "spine", "neck": "chest", "head": "neck"}

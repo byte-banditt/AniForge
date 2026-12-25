@@ -43,7 +43,7 @@ These are first takes with the default voices. Nobody has listened to them, and 
 | Windows changes of 25 December, checked on the Mac | All 147 tests and the 3 checks in `aniforge/blender/probe_windows.py` pass. The 8 voices of the first cut pass the new check that a line fits its shot |
 | Package for Windows, `local/AniForge_Windows.zip` | Works on the Mac from a freshly unpacked folder: 1080 pictures, 67 of 67 compared without a visible difference, 175 seconds. It notices missing shadows and a pose that is two frames late. It ran on the Windows laptop on 25 December. It is on the branch `windows-test-package` |
 | The Last Gate as a preview, started by the app's own code | Works. 15 shots, 45 seconds, 640×360, H.264 and AAC, captions in Hindi and Marathi. 3 minutes 20 seconds on the M4. After a change to one shot of 3 seconds: 23 seconds |
-| Every blow touches | Works. 126 fights: 7 attacks, both sides, 3 pairs of sizes, against nothing, a block and a dodge. The largest gap is 0.5 cm |
+| Every blow touches | Works. 126 fights: 7 attacks, both sides, 3 pairs of sizes, against nothing, a block and a dodge. The largest gap is 0.5 cm. The same with the pixiv characters: 84 fights, against each other and against one of ours, largest gap 0.2 cm |
 | Every move, direction, camera and effect | Works. The camera stays in the courtyard and never jumps |
 | Only changed shots are made again | Works. A stopped render goes on where it was, and gives the same files again |
 | Final 1080p | One test frame on the Mac, about 1 second. No whole film: that is the Windows laptop's job |
@@ -68,11 +68,14 @@ These are first takes with the default voices. Nobody has listened to them, and 
 | "Make this shot angrier" | Works. The line becomes angry, but the camera and strength stayed the same |
 | Undo, versions of a line, a longer shot for longer speech | Works |
 | Character parts from a description | Works. Wishes that are not in the list, such as a spear, are reported |
-| Import of `.vrm`, versions 0 and 1 | Works with files that the tests make from our own character. They move, speak and get our colours. The renderer also draws the two real pixiv characters. Importing those from the app window is untested on the Mac |
+| Import of `.vrm`, versions 0 and 1 | Works, also with real characters from outside. Both pixiv characters were imported in the app window with its own buttons and licence question, drawn, and rendered as a preview of the sample: once both, once one of them with one of ours. They move, speak and fight. A script pressed the buttons and gave the file path, so the Mac's file dialog itself was not used |
+| Look of an imported face | **Not good yet:** in close-ups the shadow on the face has ragged edges around nose and mouth |
 | Recording with the microphone | Untested |
 | Character pictures, stills, preview | Work from the app window. Final video: see G2 |
 | Install from the README | Works on this Mac in a fresh copy, all tests passed. Untested on another Mac |
 | The app on Windows | Untested |
+
+**Problem found and fixed: an imported character next to one of ours stopped the renderer.** Blender remade the bones of the imported one while ours was built. The fight test covers this pair now, and fails without the fix.
 
 **Problem found and mostly fixed: 105B answers were cut off.** The JSON schema only limited what it could write, and the model was never shown it. With the schema in the text, 84 of 85 answers were complete. The app asks again when one is cut off, and that worked for the other one.
 

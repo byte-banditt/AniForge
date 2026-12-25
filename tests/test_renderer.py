@@ -113,8 +113,9 @@ def test_the_check_for_the_other_computer_finds_a_changed_picture(film, tmp_path
     assert code == 1 and "PROBLEM Look" in said and kick[18].name in said and (tmp_path / "result/difference_1.png").is_file(), said
 
 
-def test_every_blow_touches_and_every_camera_move_and_effect_works():
-    done = subprocess.run(command(BLENDER, HERE / "probe_shots.py"), capture_output=True, text=True, timeout=150)
+@pytest.mark.parametrize("fighters", ["made", "imported"])
+def test_every_blow_touches_and_every_camera_move_and_effect_works(fighters):
+    done = subprocess.run(command(BLENDER, HERE / "probe_shots.py", fighters), capture_output=True, text=True, timeout=150)
     assert "CHECKED 0 problems" in done.stdout, "\n".join(line for line in done.stdout.splitlines() if "PROBLEM" in line or "Error" in line)
 
 
