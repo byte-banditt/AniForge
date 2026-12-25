@@ -24,9 +24,9 @@ class SettingsPage(Page):
         self.voice = combo([("flash", "Bulbul v4 Flash (public)"), ("preview", "Sarvam's latest TTS model (needs preview access)")], self.pick_voice)
         fields = form()
         fields.addRow("API key", row(self.key, button("Save key", self.save_key), stretch=self.key))
-        fields.addRow("", self.key_state)
         fields.addRow("Voice model", self.voice)
         sarvam.box.addLayout(fields)
+        sarvam.add(self.key_state)
         sarvam.add(label("What is sent to Sarvam: your recordings, your ideas and scripts, character descriptions, and the made voices when their words are checked. "
                          "Characters, pictures and videos stay on this computer. All voices in your films are AI-generated.", "soft"))
 
@@ -77,10 +77,10 @@ class SettingsPage(Page):
 
     def refresh(self):
         settings, spent = config.settings(), Ledger().summary()
-        self.key_state.setText("A key is saved in the .env file on this computer." if config.api_key() else "No key yet. Samples open without one.")
+        self.key_state.setText("\u2713 A key is saved in the .env file on this computer." if config.api_key() else "No key yet. Paste yours above and press Save key. Samples open without one.")
         choose(self.voice, settings["voice_model"])
         if not self.path.hasFocus():
             self.path.setText(settings["blender"])
-        self.path_state.setText("Found." if Path(settings["blender"]).is_file() else "Blender is not there. Choose the program, version 5.3.1.")
+        self.path_state.setText("\u2713 Blender was found." if Path(settings["blender"]).is_file() else "Blender is not there. Choose the program, version 5.3.1.")
         self.money.setText(f"Used: {spent['spent']:.2f} credits in {spent['requests']} requests.\n"
                            f"The app stops at {spent['limit']:g}. {spent['film_reserve']:.0f} of those are kept for the main film.")

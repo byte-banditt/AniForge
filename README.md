@@ -30,12 +30,14 @@ Then open **Settings** in the app, save your API key and check that Blender was 
 
 ## Use
 
-1. **Idea.** Speak or type. Sarvam writes a script and a shot list.
-2. **Characters.** Describe a character to choose parts, then change them by hand. Or import a `.vrm` file whose licence allows it.
-3. **Shots.** Change words, direction, camera, moves and effects. You can also ask for a change, such as "make this shot angrier". You see it before it is applied.
-4. **Export.** Render a fast preview, then the final 1080p video.
+The bar at the bottom always says what comes next. Its red button does it, whatever screen is open. So you can press only that button from an idea to a finished preview, and use the four screens to change things.
 
-**File > Open The Last Gate** opens our own film as an example. Your projects are saved in `AniForge` in your home folder.
+1. **Idea.** Speak or type. Sarvam writes a script and a shot list.
+2. **Characters.** Make a character from its description, then change it by hand. Or import a `.vrm` file whose licence allows it. **Listen** speaks the character's first line with the chosen voice.
+3. **Shots.** Change words, direction, camera, moves and effects. You can also ask for a change, such as "make this shot angrier". You see it before it is applied.
+4. **Export.** Render a fast preview, then the final 1080p video. Watch it here and save it where you want.
+
+**File > Open The Last Gate** opens our own film as an example. **File > Open recent** lists your films. They are saved automatically in `AniForge` in your home folder.
 
 ## Sarvam models
 

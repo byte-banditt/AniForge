@@ -130,6 +130,21 @@ The pages are `local/voice_test/flash/listen_hi-IN.html` and `listen_mr-IN.html`
 
 **Problem found and fixed: the word check missed a wrong word.** It only counted how many letters differ. So "ये आख़िरी बार है" (this is the last time) passed for "ये आख़िरी वार है" (this is the final blow), and करू passed for गुरू. Another consonant now counts as another word, while spellings such as गयी and गई still match. Of all 30 film clips made so far, 6 had a wrong word and were replaced, 5 of them in line 7. That may be the voice, or Saaras may write the more common phrase, so a person should listen to line 7 first. The 12 auditions pass the new check too. What Saaras heard in the 64 clips of the voice test was not kept, so those must be checked again before the report.
 
+## Screens of the app
+
+Walked through as a new user on 25 December, with pictures of every screen. No screen said what to do next, and several blocked the user without a reason.
+
+| Part | Result |
+|---|---|
+| One next step | A bar at the bottom of every screen names the next step, and its red button does it. Tested by pressing only this button: with the real Sarvam from a new idea to all 5 voices (16 seconds of waiting), and with the real Blender from a copy of a real project to a finished 23-second preview (95 seconds) |
+| Reasons | A blocked video names every reason in words: "Shot 4 is too short for the line of Aarav", not `shot_04`. The button makes the shot longer |
+| Characters | One button makes all characters and draws them. Voices have readable names and can be heard before they are used |
+| Finished film | Still there after a restart. It can be moved through, saved elsewhere, and says when it is older than the last change |
+| Smallest window, 1090 × 640 | Nothing is cut off at the side. A test measures every screen and every shot |
+| **Fixed: the idea of one film replaced the idea of another** | Open film A, look at the Idea screen, go to another screen, open film B, close the app: film B then had the idea text of film A. Only this text was affected, not the script. The bug was in the pushed version before this one |
+| **Fixed: two people in one description** | In that run 105B wrote the second man into the description of the first, and the note about missing parts then listed things that were there. Only the first person is kept now. Four of four answers after that named just the age as missing, which is right |
+| Not tested | On Windows, and by a person who has not seen the app |
+
 ## Trying to break the app
 
 | Try | Result |
@@ -145,7 +160,7 @@ This was done by the same agent that wrote the app. G7 still needs a fresh revie
 
 ## Credits
 
-22.9 of 700 used, counted by the app from the price list. Not yet compared with the Sarvam dashboard.
+23.7 of 700 used, counted by the app from the price list. Not yet compared with the Sarvam dashboard.
 
 ## Waiting for people
 

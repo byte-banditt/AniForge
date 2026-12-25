@@ -321,3 +321,13 @@ def test_parts(make):
 def test_schemas_only_offer_what_the_catalogue_has():
     alone = json.dumps(formats.shots_schema(["tara"], ["opening"]))
     assert "punch_jab" not in alone and "punch_jab" in json.dumps(formats.shots_schema(["tara", "rudra"], ["opening"]))
+
+
+@pytest.mark.parametrize("given, kept", [
+    ("A man, 45, silver hair, a white kurta. A man, 40, black hair, a blue shirt.", "A man, 45, silver hair, a white kurta."),
+    ("A girl, 16, brown hair; A boy, 15, short hair", "A girl, 16, brown hair"),
+    ("A woman, 30, with a scarf. A scar over one eye.", "A woman, 30, with a scarf. A scar over one eye."),
+    ("A boy, 12, who carries a man's sword.", "A boy, 12, who carries a man's sword."),
+])
+def test_a_description_is_about_one_person(given, kept):
+    assert director._one_person(given) == kept

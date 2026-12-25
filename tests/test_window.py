@@ -9,7 +9,7 @@ import time
 import pytest
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
-from PySide6.QtWidgets import QApplication, QMessageBox  # noqa: E402
+from PySide6.QtWidgets import QApplication, QMessageBox, QScrollArea  # noqa: E402
 
 from aniforge import config  # noqa: E402
 from aniforge.app import blender as launcher  # noqa: E402
@@ -53,6 +53,7 @@ def window(qt, tmp_path, monkeypatch):
     made.failures = []
     monkeypatch.setattr(made, "fail", lambda error: made.failures.append(str(error)))
     made._sarvam = FakeSarvam()
+    config.save_settings(blender=str(tmp_path / "no blender"))  # only one test draws for real
     made.show()
     yield made
     made.close()
@@ -201,8 +202,13 @@ for shot in job["shots"]:
     monkeypatch.setattr(launcher.Blender.__init__, "__defaults__", (fake,))
     page.render_film("preview")
     wait(qt, window)
-    assert window.failures == [] and page.film.is_file() and page.bar.value() == page.bar.maximum() == 204
-    assert window.message.text() == ""  # not "Rendering shot 3 of 3" for ever
+    assert window.failures == [] and page.film.is_file() and window.store.film_is_current()
+    assert window.message.text() == "" and not window.bar.isVisible()  # not "Rendering shot 3 of 3" for ever
+    assert window.next_step().name == "watch" and not page.watch.isHidden() and page.old.isHidden()
+    assert Store(window.store.folder).film_is_current()  # also after the app was closed
+    window.store.apply({**window.store.project, "style": "manga"})
+    window.refresh()
+    assert window.next_step().name == "preview" and not page.old.isHidden()
 
 
 def test_without_the_renderer_the_reason_is_shown(qt, window, monkeypatch, tmp_path):
@@ -218,11 +224,13 @@ def test_without_the_renderer_the_reason_is_shown(qt, window, monkeypatch, tmp_p
 @pytest.mark.blender
 @pytest.mark.skipif(not os.path.isfile(config.settings()["blender"]), reason="Blender is not installed")
 def test_the_real_renderer_from_the_real_window(qt, window, monkeypatch):
+    config.save_settings(blender=config.DEFAULT_BLENDER.get(sys.platform, "blender"))
     opened = []
     monkeypatch.setattr("aniforge.app.export.QDesktopServices.openUrl", lambda url: opened.append(url.toLocalFile()))
     page = shots(window, "shot_08")
     page.stills(["shot_08"])
     wait(qt, window, 40)
+    assert page.big.pixmap().deviceIndependentSize().height() == page.big.height() > 150  # the whole picture, not a strip of it
     window.show_page("Characters")
     card = window.pages["Characters"].cards["tara"]
     card.draw()
@@ -251,7 +259,7 @@ def test_only_languages_with_a_voice_are_offered(qt, window):
         card.change(language=language)
         assert card.language.currentData() == language and card.voice.currentData() in window.voice.voices[language]
     card.change(language="en-IN")
-    assert card.voice.currentText() == "ishita en social (woman)"
+    assert card.voice.currentText() == "Ishita (woman, social)"
     card.change(language="ml-IN")  # a project from before
     assert card.language.currentText() == "Malayalam (no voice yet)" and card.voice.count() == 0
 
@@ -308,3 +316,103 @@ def test_recording_checks(tmp_path):
     with pytest.raises(RuntimeError, match="microphone"):
         recorder.save(b"\0\0" * recorder.RATE, tmp_path / "a.wav")
     assert recorder.save(b"\0\x10" * recorder.RATE * 40, tmp_path / "a.wav").stat().st_size == recorder.MAX_SECONDS * recorder.RATE * 2 + 44
+
+
+def test_the_red_button_leads_from_an_idea_to_the_voices(qt, window, monkeypatch):
+    film = json.loads((SAMPLES / "last_gate/project.json").read_text(encoding="utf-8"))
+    parts = film["characters"][0]["source"]["parts"]
+    script = {"title": film["title"], "shots": film["shots"], "lines": [{**line, "take": None, "takes": []} for line in film["lines"]],
+              "characters": [{**c, "description": "A guard", "source": None} for c in film["characters"]]}
+    monkeypatch.setattr(director, "write_script", lambda *a: script)
+    monkeypatch.setattr(director, "choose_parts", lambda *a: {"parts": parts, "not_available": []})
+    window.open_store(Store)
+    window.do_next()
+    assert "Describe the scene" in window.message.text() and not window.worker.busy  # nothing written yet
+    window.pages["Idea"].text.show_text("A guard and her teacher")
+    window.pages["Idea"].length.setValue(60)
+    seen = []
+    for _ in range(4):
+        seen.append(window.next_step().name)
+        assert window.next_button.isVisible() or seen[-1] == "settings"
+        if seen[-1] == "settings":
+            break
+        window.next_button.click()
+        wait(qt, window)
+    assert window.store.problems() == []
+    assert seen == ["script", "characters", "voices", "settings"] and window.failures == []  # Blender is missing here
+    assert window.next_step().text.startswith("Blender") and window.store.lines_without_voice() == []
+
+
+def test_a_shot_that_is_too_short_is_said_in_words_and_fixed_by_the_button(qt, window):
+    page = shots(window, "shot_05")
+    page.seconds.setValue(1)
+    page.list.setCurrentRow(0)
+    window.show_page("Export")
+    step = window.next_step()
+    assert step.text.startswith("Shot 2 is too short for the line of Tara: it needs") and "shot_" not in window.pages["Export"].blocked.text()
+    window.next_button.click()
+    assert window.store.problems() == [] and page.selected == "shot_05" and window.stack.currentWidget() is page
+
+
+def test_a_character_without_a_look_stops_the_video_with_a_reason(qt, window):
+    window.store.change_character("tara", source=None)
+    window.show_page("Export")
+    page = window.pages["Export"]
+    assert not page.preview.isEnabled() and "Tara has no look yet." in page.blocked.text() and window.next_step().name == "characters"
+
+
+def test_a_voice_can_be_heard_and_is_made_once(qt, window):
+    window.show_page("Characters")
+    page, played = window.pages["Characters"], []
+    page.play = played.append
+    for _ in range(2):
+        page.cards["tara"].listen()
+        wait(qt, window)
+    assert len(played) == 2 and played[0] == played[1] and played[0].is_file() and window.failures == []
+
+
+def test_the_idea_of_one_film_never_lands_in_another(qt, window, tmp_path):
+    films = []
+    for idea in ("a storm", "a wedding"):
+        store = Store.copy_of(SAMPLES / "sample_project", tmp_path / "home")
+        store.apply({**store.project, "idea": idea})
+        films.append(store.folder)
+    window.open_store(lambda: Store(films[0]))
+    window.show_page("Idea")
+    window.show_page("Export")
+    window.open_store(lambda: Store(films[1]))  # from another screen, so the Idea screen still shows the first film
+    window.close()
+    assert [Store(folder).project["idea"] for folder in films] == ["a storm", "a wedding"]
+    window.show_page("Idea")
+    page = window.pages["Idea"]
+    page.text.setFocus()
+    page.text.setPlainText("a wedding in the rain")
+    window.open_store(lambda: Store(films[0]))  # while the user is still typing
+    assert page.text.toPlainText() == "a storm" and [Store(folder).project["idea"] for folder in films] == ["a storm", "a wedding in the rain"]
+
+
+def test_recent_films_and_the_title(qt, window, tmp_path):
+    first = window.store.folder
+    window.show_page("Idea")
+    page = window.pages["Idea"]
+    page.title.setText("Two Friends")
+    page.rename()
+    (tmp_path / "home/broken").mkdir()
+    (tmp_path / "home/broken/project.json").write_text("{")
+    window.open_store(Store)
+    assert window.recent() == [("Two Friends", first)] and not page.others.isHidden()
+    window.fill_recent()
+    window.recent_menu.actions()[0].trigger()
+    assert window.store.folder == first and page.others.isHidden()
+
+
+def test_nothing_is_cut_off_in_the_smallest_window(qt, window):
+    window.resize(window.minimumSize())
+    for name, page in window.pages.items():
+        window.show_page(name)
+        for row in range(page.list.count() if name == "Shots" else 1):
+            if name == "Shots":
+                page.list.setCurrentRow(row)
+            qt.processEvents()
+            for area in page.findChildren(QScrollArea):
+                assert area.widget().minimumSizeHint().width() <= area.viewport().width(), (name, row)

@@ -2,8 +2,10 @@
 
 from pathlib import Path
 
-from PySide6.QtGui import QAction, QKeySequence
-from PySide6.QtWidgets import QButtonGroup, QFileDialog, QHBoxLayout, QMainWindow, QMessageBox, QPushButton, QStackedWidget, QVBoxLayout, QWidget
+from PySide6.QtCore import QSize
+from PySide6.QtGui import QAction, QIcon, QKeySequence
+from PySide6.QtWidgets import (QButtonGroup, QFileDialog, QFrame, QHBoxLayout, QMainWindow, QMessageBox, QProgressBar, QPushButton, QStackedWidget, QVBoxLayout,
+                               QWidget)
 
 from .. import config
 from ..sarvam.budget import Ledger
@@ -18,8 +20,9 @@ from .export import ExportPage
 from .idea import IdeaPage
 from .settings import SettingsPage
 from .shots import ShotsPage
-from .store import HOME, Store
-from .ui import STYLE, button, label
+from .steps import done, next_step, problem_shot
+from .store import HOME, Store, recent
+from .ui import STYLE, button, label, step_icon
 from .work import Worker
 
 SAMPLES = Path(formats.__file__).parent
@@ -33,21 +36,23 @@ class Window(QMainWindow):
         self.worker.changed.connect(self.refresh)
         self.setStyleSheet(STYLE)
         self.resize(1280, 820)
-        self.setMinimumSize(1000, 640)
+        self.setMinimumSize(1090, 640)
 
         self.pages = {"Idea": IdeaPage(self), "Characters": CharactersPage(self), "Shots": ShotsPage(self), "Export": ExportPage(self), "Settings": SettingsPage(self)}
         self.stack, self.tabs, side = QStackedWidget(), QButtonGroup(self), QVBoxLayout()
         side.setContentsMargins(12, 20, 12, 16)
         side.setSpacing(4)
         side.addWidget(label("AniForge", "heading"))
-        self.project_name = label("", "soft")
+        self.project_name, self.saved = label(), label("", "soft")
         side.addWidget(self.project_name)
+        side.addWidget(self.saved)
         side.addSpacing(14)
         self.buttons = {}
         for number, (name, page) in enumerate(self.pages.items(), 1):
             self.stack.addWidget(page)
             tab = QPushButton(name)
             tab.setCheckable(True)
+            tab.setIconSize(QSize(22, 22))
             tab.setShortcut(QKeySequence(f"Ctrl+{number}"))
             tab.clicked.connect(lambda _, name=name: self.show_page(name))
             self.tabs.addButton(tab)
@@ -62,15 +67,30 @@ class Window(QMainWindow):
         sidebar.setFixedWidth(190)
         sidebar.setLayout(side)
 
-        self.message, self.stop_button = label("", "soft"), button("Stop", self.worker.stop)
-        foot = QHBoxLayout()
-        foot.setContentsMargins(28, 0, 28, 14)
-        foot.addWidget(self.message, 1)
-        foot.addWidget(self.stop_button)
+        # The bar at the bottom. Its red button always does the next step, whatever screen is open.
+        self.step_text, self.message, self.bar = label(), label("", "soft"), QProgressBar()
+        self.next_button, self.stop_button = button("", self.do_next, main=True), button("Stop", self.worker.stop)
+        self.bar.setTextVisible(False)
+        self.bar.setFixedWidth(220)
+        self.bar.setAccessibleName("Progress")
+        words = QVBoxLayout()
+        words.setSpacing(2)
+        words.addWidget(self.step_text)
+        words.addWidget(self.message)
+        footer = QFrame()
+        footer.setObjectName("footer")
+        foot = QHBoxLayout(footer)
+        foot.setContentsMargins(28, 12, 28, 12)
+        foot.setSpacing(14)
+        foot.addLayout(words, 1)
+        for widget in (self.bar, self.stop_button, self.next_button):
+            foot.addWidget(widget)
+        footer.setMinimumHeight(64)
         right = QVBoxLayout()
         right.setContentsMargins(0, 0, 0, 0)
+        right.setSpacing(0)
         right.addWidget(self.stack, 1)
-        right.addLayout(foot)
+        right.addWidget(footer)
         whole = QHBoxLayout()
         whole.setContentsMargins(0, 0, 0, 0)
         whole.setSpacing(0)
@@ -94,9 +114,11 @@ class Window(QMainWindow):
         file, edit = self.menuBar().addMenu("File"), self.menuBar().addMenu("Edit")
         action(file, "New project", lambda: self.open_store(Store), QKeySequence.StandardKey.New)
         action(file, "Open project...", self.open_dialog, QKeySequence.StandardKey.Open)
+        self.recent_menu = file.addMenu("Open recent")
+        self.recent_menu.aboutToShow.connect(self.fill_recent)
         file.addSeparator()
         action(file, "Open the sample project", lambda: self.open_store(lambda: Store.copy_of(SAMPLES / "sample_project", self.home)))
-        action(file, "Open The Last Gate", lambda: self.open_store(lambda: Store.copy_of(SAMPLES / "last_gate", self.home)))
+        action(file, "Open The Last Gate", self.open_example)
         self.undo_action = action(edit, "Undo", lambda: self.step(self.store.undo), QKeySequence.StandardKey.Undo)
         self.redo_action = action(edit, "Redo", lambda: self.step(self.store.redo), QKeySequence.StandardKey.Redo)
 
@@ -107,21 +129,49 @@ class Window(QMainWindow):
         if folder:
             self.open_store(lambda: Store(folder))
 
+    def recent(self):
+        """The projects in the home folder, without the open one."""
+        return [(title, folder) for title, folder in recent(self.home) if folder != self.store.folder]
+
+    def fill_recent(self):
+        self.recent_menu.clear()
+        for title, folder in self.recent():
+            self.recent_menu.addAction(title, lambda folder=folder: self.open_store(lambda: Store(folder))).setToolTip(str(folder))
+        if self.recent_menu.isEmpty():
+            self.recent_menu.addAction("No other projects yet").setEnabled(False)
+
+    def open_example(self):
+        """Our own film, as a copy. It opens without a key."""
+        self.open_store(lambda: Store.copy_of(SAMPLES / "last_gate", self.home))
+
     def open_store(self, make):
         if self.worker.busy:
             return self.say_busy()
+        self.keep()
         try:
             store = make()
         except (OSError, ValueError) as error:
             return self.fail(f"This project could not be opened. {error}")
         self.store = store
         self.pages["Characters"].missing.clear()
-        self.pages["Export"].film = None
+        self.pages["Export"].forget()
         self.say("")
         self.refresh()
 
+    def keep(self):
+        """Save what is still being typed in the open project. Then no text box holds on to words of another project."""
+        page = self.stack.currentWidget()
+        if page is self.pages["Idea"]:
+            page.keep()
+        elif page is self.pages["Shots"]:
+            page.commit()
+        if self.focusWidget():
+            self.focusWidget().clearFocus()
+
     def step(self, undo_or_redo):
+        self.keep()
         undo_or_redo()
+        self.say("Undone." if undo_or_redo == self.store.undo else "Redone.")
         self.refresh()
 
     # --- shared by the screens ---
@@ -140,6 +190,9 @@ class Window(QMainWindow):
         """[(code, name)] that the voice model can speak. A story in another language would stop at its first voice."""
         voices = self.voice_model().voices
         return [(code, name) for code, name in LANGUAGES.items() if voices.get(code)]
+
+    def has_blender(self):
+        return Path(config.settings()["blender"]).is_file()
 
     def sarvam(self):
         if not self._sarvam:
@@ -167,7 +220,7 @@ class Window(QMainWindow):
 
     def start_render(self, mode, shots, text, done, event=lambda event, job: None, always=lambda: None):
         """Build the job and let Blender work on it."""
-        store, blender = self.store, self.blender()
+        store, blender, project = self.store, self.blender(), self.store.project
 
         def task(tell):
             job = store.build(mode, shots)
@@ -175,12 +228,57 @@ class Window(QMainWindow):
             blender.run(store.job_folder, on_event=lambda e: tell(lambda e: event(e, job), e))
 
         def finished(_):
+            store.remember_made(mode, project, shots)
             always()
             done()
             self.refresh()
 
         if not self.run(text, task, finished, always, blender.stop):
             always()
+
+    # --- the next step ---
+
+    def next_step(self):
+        return next_step(self.store, bool(self._sarvam or config.api_key()), self.has_blender())
+
+    def do_next(self):
+        self.keep()
+        step = self.next_step()
+        self.show_page(step.page)
+        if step.name == "script":
+            self.pages["Idea"].start()
+        elif step.name == "characters":
+            self.pages["Characters"].make_all()
+        elif step.name in ("problem", "lengthen"):
+            self.pages["Shots"].select(problem_shot(self.store.project, self.store.problems()[0]))
+            if step.name == "lengthen":
+                self.pages["Shots"].make_longer()
+        elif step.name == "voices":
+            self.pages["Export"].speak_all()
+        elif step.name == "preview":
+            self.pages["Export"].render_film("preview")
+        elif step.name == "watch":
+            self.pages["Export"].play()
+
+    def show_next(self):
+        step, busy, finished = self.next_step(), self.worker.busy, done(self.store)
+        here = self.stack.currentWidget() is self.pages[step.page]
+        self.step_text.setText(step.text)
+        self.step_text.setVisible(not busy)
+        self.message.setVisible(bool(self.message.text()))
+        self.next_button.setText(step.button)
+        # A button that would only open the screen that is open already is no help.
+        self.next_button.setVisible(not busy and not (here and step.name in ("settings", "watch")))
+        self.bar.setVisible(busy)
+        self.stop_button.setVisible(self.worker.can_stop)
+        for number, (name, tab) in enumerate(self.buttons.items(), 1):
+            if name == "Settings":
+                state = "next" if step.page == name else ""
+                tab.setIcon(step_icon("!", state) if state else QIcon())
+            else:
+                state = "done" if finished[name] else "next" if step.page == name else ""
+                tab.setIcon(step_icon(number, state))
+            tab.setToolTip({"done": "Done", "next": "The next step is here"}.get(state, ""))
 
     def show_page(self, name):
         self.stack.setCurrentWidget(self.pages[name])
@@ -189,6 +287,7 @@ class Window(QMainWindow):
 
     def say(self, text):
         self.message.setText(text)
+        self.message.setVisible(bool(text))
 
     def progress(self, text):
         self.worker.label = text
@@ -204,22 +303,24 @@ class Window(QMainWindow):
 
     def show_state(self):
         self.project_name.setText(self.store.project["title"])
+        self.saved.setText("Saved automatically" if self.store.folder else "Nothing to save yet")
         self.setWindowTitle(f"{self.store.project['title']} - AniForge")
         self.undo_action.setEnabled(self.store.can_undo)
         self.redo_action.setEnabled(self.store.can_redo)
+        self.show_next()
 
     def refresh(self):
-        self.show_state()
+        if not self.worker.busy:
+            self.bar.setRange(0, 0)  # the next task shows only that something is going on, until it can count
         self.credits.setText(f"{Ledger().summary()['spent']:.1f} credits used")
         if self.worker.busy:
             self.say(f"{self.worker.label}...")
         elif self.message.text().endswith("..."):
             self.say("")
-        self.stop_button.setVisible(self.worker.can_stop)
+        self.show_state()
         self.stack.currentWidget().refresh()
 
     def closeEvent(self, event):
-        self.pages["Shots"].commit()
-        self.pages["Idea"].keep()
+        self.keep()
         self.worker.stop()
         super().closeEvent(event)

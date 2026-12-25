@@ -11,9 +11,11 @@ from ..shared import formats
 from ..shared.formats import CATALOGUE, chosen_take, full_shot
 from ..voice.takes import make_take, said
 from .idea import SpeakButton
+from .steps import in_words
 from .ui import Page, Panel, TextBox, button, choose, combo, form, label, row, set_slider, slider
 
-THUMB = QSize(176, 99)
+THUMB = QSize(160, 90)
+BIG = 370  # width of the picture above the editor. The smallest window still has room for it
 
 
 def names(group):
@@ -57,25 +59,26 @@ class ShotsPage(Page):
         self.selected, self._filling = None, False
         self.problems = label("", "warning")
         self.outer.addWidget(self.problems)
-        self.empty = label("Write a script first, or open a sample from the File menu.", "soft")
+        self.empty = label("The shots come from the script. Write one on the Idea screen first, or open a sample from the File menu.", "soft")
         self.outer.addWidget(self.empty)
 
         self.list = QListWidget()
         self.list.setIconSize(THUMB)
-        self.list.setFixedWidth(400)
+        self.list.setMinimumWidth(300)
+        self.list.setMaximumWidth(400)
         self.list.setWordWrap(True)
         self.list.setSpacing(2)
         self.list.setAccessibleName("Storyboard")
         self.list.currentRowChanged.connect(self.pick)
         side = QVBoxLayout()
         side.addWidget(self.list)
-        side.addWidget(row(button("Add a shot", self.add_shot), button("Delete this shot", self.delete_shot),
-                           button("Stills for all", lambda: self.stills(None), tip="Blender draws one picture for each shot")))
+        side.addWidget(row(button("Add a shot", self.add_shot), button("Delete", self.delete_shot, tip="Deletes the chosen shot. Undo brings it back"),
+                           button("Draw all pictures", lambda: self.stills(None), tip="Blender draws one picture for each shot. It takes a few seconds")))
         area, self.column = self.scrolling()
         body = QHBoxLayout()
         body.setSpacing(16)
-        body.addLayout(side)
-        body.addWidget(area, 1)
+        body.addLayout(side, 2)
+        body.addWidget(area, 3)
         self.body = QWidget()
         self.body.setLayout(body)
         body.setContentsMargins(0, 0, 0, 0)
@@ -83,12 +86,21 @@ class ShotsPage(Page):
 
         self.player, self.output = QMediaPlayer(self), QAudioOutput(self)
         self.player.setAudioOutput(self.output)
+        self._still_panel()
         self._line_panel()
         self._ask_panel()
         self._picture_panel()
         self.column.addStretch(1)
 
     # --- building the editor ---
+
+    def _still_panel(self):
+        self.still_panel = Panel()
+        self.big, self.old = label("", "soft"), label("", "soft")
+        self.big.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.draw_one = button("Draw this shot", lambda: self.stills([self.selected]))
+        self.still_panel.add(self.big, row(self.draw_one, self.old, stretch=self.old))
+        self.column.addWidget(self.still_panel)
 
     def _line_panel(self):
         self.line_panel = Panel("Line")
@@ -107,7 +119,7 @@ class ShotsPage(Page):
         fields.addRow("Meaning", self.meaning)
         self.line_panel.add(self.words)
         self.line_panel.box.addLayout(fields)
-        self.make = button("Make a new version", self.retake, main=True)
+        self.make = button("Make a new version", self.retake)
         self.takes = QVBoxLayout()
         self.takes.setSpacing(6)
         self.line_panel.add(row(self.make))
@@ -139,6 +151,7 @@ class ShotsPage(Page):
         fields.addRow("Length", self.seconds)
         fields.addRow("Line starts at", self.line_start)
         fields.addRow("Strength", self.strength)
+        self.strength.setToolTip("How strongly the line is acted")
         self.start_row = (fields, self.line_start)
         panel.box.addLayout(fields)
         panel.add(label("Action", "heading"))
@@ -152,7 +165,6 @@ class ShotsPage(Page):
             self.effects[key].clicked.connect(lambda _: self.push_shot())
             grid.addWidget(self.effects[key], number // 3, number % 3)
         panel.box.addLayout(grid)
-        panel.add(row(button("Draw a still of this shot", lambda: self.stills([self.selected]))))
         self.column.addWidget(panel)
 
     # --- the shot being edited ---
@@ -172,6 +184,12 @@ class ShotsPage(Page):
             self.commit()
             self.selected = shots[number]["id"]
             self.fill()
+
+    def select(self, shot_id):
+        """Open one shot from somewhere else in the app."""
+        ids = [s["id"] for s in self.app.store.project["shots"]]
+        if shot_id in ids:
+            self.list.setCurrentRow(ids.index(shot_id))
 
     def commit(self):
         """Text that is still being typed is saved before anything else happens."""
@@ -358,8 +376,8 @@ class ShotsPage(Page):
                     text = f"{people.get(line['who'], line['who'])}, {title_of('directions', line['direction']).lower()}\n{line['text']}"
                     text += "" if chosen_take(line) else "\nNo voice yet"
                 else:
-                    text = ", ".join(title_of("moves", a["move"]) for a in shot["actions"]) or "No action"
-                item = QListWidgetItem(self.thumb(shot), f"{number}.  {shot['seconds']:g} s\n{text}")
+                    text = "\n".join(f"{people.get(a['who'], a['who'])}: {title_of('moves', a['move']).lower()}" for a in shot["actions"][:3]) or "Nobody moves"
+                item = QListWidgetItem(self.thumb(shot), f"{number}.  {round(shot['seconds'], 1):g} s\n{text}")
                 item.setData(Qt.ItemDataRole.UserRole, shot["id"])
                 self.list.addItem(item)
             self.list.setCurrentRow(ids.index(self.selected))
@@ -370,7 +388,7 @@ class ShotsPage(Page):
     def show_problems(self):
         problems = self.app.store.problems()
         self.problems.setVisible(bool(problems))
-        self.problems.setText("Before this film can be rendered:\n" + "\n".join(problems[:6]) + (f"\nand {len(problems) - 6} more" if len(problems) > 6 else ""))
+        self.problems.setText("Before this film can be rendered:\n" + "\n".join(f"\u2022 {in_words(self.app.store.project, p)}" for p in problems[:6]) + (f"\nand {len(problems) - 6} more" if len(problems) > 6 else ""))
 
     def thumb(self, shot):
         still = self.app.store.still(shot["id"])
@@ -391,6 +409,7 @@ class ShotsPage(Page):
         shot, line, project = self.shot, self.line, self.app.store.project
         self._filling = True
         try:
+            self._fill_still(shot)
             choose(self.camera, shot["camera"])
             set_spin(self.seconds, shot["seconds"])
             set_spin(self.line_start, shot["line_start"])
@@ -417,6 +436,24 @@ class ShotsPage(Page):
             self._filling = False
         self.make.setEnabled(not self.app.worker.busy)
         self.propose.setEnabled(not self.app.worker.busy)
+
+    def _fill_still(self, shot):
+        still = self.app.store.still(shot["id"])
+        picture = QPixmap(str(still)) if still else QPixmap()
+        if picture.isNull():
+            self.big.setPixmap(QPixmap())
+            self.big.setText("No picture of this shot yet")
+            self.big.setFixedHeight(60)
+        else:
+            wide = BIG * self.devicePixelRatioF()
+            picture = picture.scaledToWidth(round(wide), Qt.TransformationMode.SmoothTransformation)
+            picture.setDevicePixelRatio(self.devicePixelRatioF())
+            self.big.setPixmap(picture)
+            self.big.setFixedHeight(round(picture.deviceIndependentSize().height()))
+        fresh = still is not None and self.app.store.still_is_current(shot["id"])
+        self.draw_one.setText("Draw this shot" if picture.isNull() else "Draw it again")
+        self.draw_one.setEnabled(not self.app.worker.busy)
+        self.old.setText("" if picture.isNull() else "This picture is up to date." if fresh else "This picture is older than your last change.")
 
     def _fill_actions(self, shot, project):
         _clear(self.actions)
@@ -451,7 +488,7 @@ class ShotsPage(Page):
         self.too_long.setVisible(short is not None)
         self.lengthen.setVisible(short is not None)
         if short is not None:
-            self.too_long.setText(f"This version needs {short:.1f} s, but the shot is {self.shot['seconds']:g} s long. Use another version, or make the shot longer.")
+            self.too_long.setText(f"This version needs {short:.1f} s, but the shot is {round(self.shot['seconds'], 1):g} s long. Use another version, or make the shot longer.")
 
 
 def _clear(layout):
