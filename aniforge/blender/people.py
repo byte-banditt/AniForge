@@ -41,14 +41,54 @@ class Body:
     """Moves any skeleton with the standard VRM bone names. `rest` holds where each bone starts."""
 
     def __init__(self, armature, roles, rest):
-        self.armature, self.roles, self.rest = armature, roles, {name: Vector(at) for name, at in rest.items()}
+        self.rest = {name: Vector(at) for name, at in rest.items()}
         self.leg = (self.rest["leftUpperLeg"].z + self.rest["rightUpperLeg"].z) / 2
         self.arm = sum((self.rest[a] - self.rest[b]).length for a, b in (("leftUpperArm", "leftLowerArm"), ("leftLowerArm", "leftHand")))
         self.ankle = self.rest["leftFoot"].z
+        self.bind(armature, roles)
+
+    def bind(self, armature, roles):
+        self.armature, self.roles = armature, roles
         self.order = sorted(armature.data.bones, key=lambda bone: len(bone.parent_recursive))
         self.names = {bone: role for role, bone in roles.items()}
         self.scale, self.outlined = 1.0, []
         self.restart()
+
+    def armature_for(self, rest, parents):
+        data = bpy.data.armatures.new(self.id)
+        armature = bpy.data.objects.new(self.id, data)
+        self.where.objects.link(armature)
+        # Blender edits every selected skeleton at once, and an imported one is still selected. Its bones would be made anew,
+        # and the ones that its Body holds would be gone.
+        for thing in bpy.context.selected_objects:
+            thing.select_set(False)
+        bpy.context.view_layer.objects.active = armature
+        bpy.ops.object.mode_set(mode="EDIT")
+        for name in rest:
+            bone = data.edit_bones.new(name)
+            bone.head, bone.tail = rest[name], Vector(rest[name]) + Vector((0, 0, .06))
+            if name in parents:
+                bone.parent = data.edit_bones[parents[name]]
+        bpy.ops.object.mode_set(mode="OBJECT")
+        return armature
+
+    def dress(self, thing, weights, outline=True, open_edge=False):
+        """Ties an object to the skeleton. weights: {bone: one number or one for each point}."""
+        count = len(thing.data.vertices)
+        for name, values in weights.items():
+            group = thing.vertex_groups.new(name=name)
+            if np.isscalar(values):
+                group.add(range(count), values, "REPLACE")
+                continue
+            steps = np.round(np.asarray(values) * 40).astype(int)
+            for step in np.unique(steps[steps > 0]):
+                group.add(np.flatnonzero(steps == step).tolist(), step / 40, "REPLACE")
+        thing.parent = self.armature
+        thing.modifiers.new("bones", "ARMATURE").object = self.armature
+        if outline:
+            add_outline(thing, open_edge)
+            self.outlined.append(thing)
+        return thing
 
     def solve(self, pose, aim=None):
         """Bone turns and places in the character's own space. `aim` is the height for the striking limb: (limb, height)."""
@@ -365,26 +405,11 @@ class Person(Body):
         return rest
 
     def _skeleton(self, rest):
-        data = bpy.data.armatures.new(self.id)
-        armature = bpy.data.objects.new(self.id, data)
-        self.where.objects.link(armature)
-        # Blender edits every selected skeleton at once, and an imported one is still selected. Its bones would be made anew,
-        # and the ones that its Body holds would be gone.
-        for thing in bpy.context.selected_objects:
-            thing.select_set(False)
-        bpy.context.view_layer.objects.active = armature
-        bpy.ops.object.mode_set(mode="EDIT")
         parents = {"spine": "hips", "chest": "spine", "neck": "chest", "head": "neck"}
         for side in ("left", "right"):
             parents |= {f"{side}UpperArm": "chest", f"{side}LowerArm": f"{side}UpperArm", f"{side}Hand": f"{side}LowerArm",
                         f"{side}UpperLeg": "hips", f"{side}LowerLeg": f"{side}UpperLeg", f"{side}Foot": f"{side}LowerLeg"}
-        for name in ("hips", *parents):
-            bone = data.edit_bones.new(name)
-            bone.head, bone.tail = rest[name], Vector(rest[name]) + Vector((0, 0, .06))
-            if name in parents:
-                bone.parent = data.edit_bones[parents[name]]
-        bpy.ops.object.mode_set(mode="OBJECT")
-        return armature
+        return self.armature_for({name: rest[name] for name in ("hips", *parents)}, parents)
 
     def _colours(self):
         colour = {name: linear(self.parts[name]) for name in ("hair_colour", "eye_colour", "skin_colour", "outfit_colour", "piece_colour")}
@@ -421,24 +446,6 @@ class Person(Body):
         soft = np.exp(-(near - near.min(0)) * 5)
         soft[soft < .02] = 0
         return {name: w for (name, *_), w in zip(bones, soft / soft.sum(0))}
-
-    def dress(self, thing, weights, outline=True, open_edge=False):
-        """Ties an object to the skeleton. weights: {bone: one number or one for each point}."""
-        count = len(thing.data.vertices)
-        for name, values in weights.items():
-            group = thing.vertex_groups.new(name=name)
-            if np.isscalar(values):
-                group.add(range(count), values, "REPLACE")
-                continue
-            steps = np.round(np.asarray(values) * 40).astype(int)
-            for step in np.unique(steps[steps > 0]):
-                group.add(np.flatnonzero(steps == step).tolist(), step / 40, "REPLACE")
-        thing.parent = self.armature
-        thing.modifiers.new("bones", "ARMATURE").object = self.armature
-        if outline:
-            add_outline(thing, open_edge)
-            self.outlined.append(thing)
-        return thing
 
     def _hands(self, wrist, elbow):
         """Closed fists. In the resting pose the thumb points forward and the palm faces the body."""

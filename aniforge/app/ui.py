@@ -39,8 +39,8 @@ QFrame[role=panel] QDoubleSpinBox, QFrame[role=panel] QSpinBox { background: FIE
 QPushButton:hover, QFrame[role=panel] QPushButton:hover { background: #2f3449; border-color: #59617f; }
 QPushButton:pressed, QFrame[role=panel] QPushButton:pressed { background: RAIL; }
 QPushButton:disabled, QComboBox:disabled, QFrame[role=panel] QPushButton:disabled { color: #7d839a; background: #1d2030; border-color: #2a2f42; }
-QPushButton[role=main] { background: LANTERN; border-color: LANTERN; color: INK; font-weight: 600; }
-QPushButton[role=main]:hover { background: #fff0a0; }
+QPushButton[role=main]:enabled, QFrame[role=panel] QPushButton[role=main]:enabled { background: LANTERN; border-color: LANTERN; color: INK; font-weight: 600; }
+QPushButton[role=main]:enabled:hover, QFrame[role=panel] QPushButton[role=main]:enabled:hover { background: #fff0a0; }
 QPushButton:focus, QComboBox:focus, QLineEdit:focus, QPlainTextEdit:focus, QDoubleSpinBox:focus, QSpinBox:focus { border: 1px solid LANTERN; }
 QComboBox::drop-down { border: none; width: 28px; }
 QComboBox::down-arrow { image: url(ICONS/down.svg); width: 12px; height: 12px; }

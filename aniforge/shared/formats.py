@@ -232,6 +232,8 @@ def check_characters(characters):
         kind = source.get("type") if isinstance(source, dict) else None
         if kind == "maker":
             problems += [f"{where} {p}" for p in check_parts(source.get("parts"))]
+        elif kind == "build":
+            problems += [f"{where} {p}" for p in check_build(source.get("plan"))]
         elif kind == "vrm":
             name = source.get("file")
             if not isinstance(name, str) or not SAFE_FILE.fullmatch(name) or not name.lower().endswith(".vrm"):
@@ -432,3 +434,81 @@ def parts_schema():
     places = [*slots, "pieces", "sculpt", *sliders, *colours, "nothing"]
     wishes = _list(_object(wish=_TEXT, expressed_by=_one_of(places), nearest=_TEXT), 1, 10)
     return _object(wishes=wishes, parts=_object(**slots, pieces=pieces, sculpt=_list(feature, 0, 10), **sliders, **colours))
+
+
+# Construction plans are data. These bounds also apply to jobs opened directly by Blender.
+MOTIONS = ("body", "head", "jaw", "left_arm", "right_arm", "left_leg", "right_leg",
+           "left_wing", "right_wing", "tail", "ear", "fixed")
+SHAPES = ("ellipsoid", "box", "sweep", "mesh")
+FINISHES = ("cel", "facet", "light", "eye")
+MAX_BONES, MAX_FORMS = 24, 48
+
+
+def build_schema():
+    name = {"type": "string", "maxLength": 32}
+    xyz = _number(-300, 300)
+    bone = _object(name=name, parent=name, pivot=_list(xyz, 3, 3), motion=_one_of(MOTIONS))
+    form = _object(bone=name, mirror=name, shape=_one_of(SHAPES), finish=_one_of(FINISHES),
+                   colour={"type": "string", "pattern": f"^{COLOUR.pattern}$"},
+                   points=_list(_list(xyz, 3, 5), 2, 32),
+                   triangles=_list(_list({"type": "integer", "minimum": 0, "maximum": 31}, 3, 3), 0, 48))
+    return _object(bones=_list(bone, 2, MAX_BONES), forms=_list(form, 3, MAX_FORMS))
+
+
+def check_build(plan):
+    """Validate the entire hierarchy and geometry before making any Blender data."""
+    def vector(v, size):
+        return isinstance(v, list) and len(v) == size and all(is_number(n) and abs(n) <= 300 for n in v)
+
+    def valid_triangle(face, vertices):
+        if not isinstance(face, list) or len(face) != 3 or any(type(i) is not int or not 0 <= i < len(vertices) for i in face):
+            return False
+        a, b, c = [vertices[i] for i in face]
+        v, w = ([p - q for p, q in zip(point, a)] for point in (b, c))
+        return any(abs(v[i] * w[i-1] - v[i-1] * w[i]) > 1e-5 for i in range(3))
+
+    if not isinstance(plan, dict) or set(plan) != {"bones", "forms"}:
+        return ["Use bones and forms only."]
+    bones, forms = plan["bones"], plan["forms"]
+    if not isinstance(bones, list) or not 2 <= len(bones) <= MAX_BONES or not isinstance(forms, list) or not 3 <= len(forms) <= MAX_FORMS:
+        return [f"Use 2 to {MAX_BONES} bones and 3 to {MAX_FORMS} forms."]
+    parents = {}
+    for i, b in enumerate(bones):
+        if (not isinstance(b, dict) or set(b) != {"name", "parent", "pivot", "motion"}
+                or not is_id(b["name"]) or b["name"] in parents or not vector(b["pivot"], 3)
+                or not isinstance(b["parent"], str) or b["motion"] not in MOTIONS
+                or (i == 0 and (b["parent"] or b["motion"] != "body"))
+                or (i > 0 and (b["parent"] not in parents or b["motion"] == "body"))):
+            return [f"Bone {i} needs a unique lowercase ID, an earlier parent and a valid pivot. First bone is body with an empty parent."]
+        parents[b["name"]] = b["parent"]
+    if sum(b["motion"] == "head" for b in bones) != 1:
+        return ["Give exactly one bone head motion."]
+    used = set()
+    for i, form in enumerate(forms):
+        if (not isinstance(form, dict) or set(form) != {"bone", "mirror", "shape", "finish", "colour", "points", "triangles"}
+                or not isinstance(form["bone"], str) or form["bone"] not in parents or not isinstance(form["mirror"], str)
+                or (form["mirror"] and form["mirror"] not in parents) or form["shape"] not in SHAPES
+                or form["finish"] not in FINISHES or not isinstance(form["colour"], str) or not COLOUR.fullmatch(form["colour"])):
+            return [f"Check bone, mirror, shape, finish and hex colour of form {i}."]
+        used.update([form["bone"], form["mirror"]])
+        points, triangles, shape = form["points"], form["triangles"], form["shape"]
+        if (not isinstance(points, list) or not 2 <= len(points) <= 32
+                or not all(vector(p, 5 if shape == "sweep" else 3) for p in points)
+                or not isinstance(triangles, list) or (shape != "mesh" and triangles)):
+            return [f"Check the points of form {i}. Only sweep has five numbers per point. Only mesh takes triangles."]
+        if shape == "mesh":
+            if (not 1 <= len(triangles) <= 48 or not all(valid_triangle(f, points) for f in triangles)
+                    or {v for face in triangles for v in face} != set(range(len(points)))):
+                return [f"Mesh {i} needs nondegenerate triangles with zero-based indices using every vertex."]
+        elif shape == "sweep":
+            if (any(min(p[3:]) < .05 for p in points)
+                    or any(sum((x-y)**2 for x, y in zip(a[:3], b[:3])) < .0025 for a, b in zip(points, points[1:]))):
+                return [f"Sweep {i} needs positive radii and distinct consecutive centres."]
+        elif len(points) != 2 or min(points[1]) < .05:
+            return [f"Form {i} needs a centre and three positive radii."]
+    for b in reversed(bones):
+        if b["name"] in used:
+            used.add(b["parent"])
+        elif b["motion"] == "head":
+            return ["Attach geometry to the head."]
+    return []

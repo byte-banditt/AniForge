@@ -41,7 +41,7 @@ def _colour(value):
 _MENU = formats.CATALOGUE["parts"]
 _PARTS = {"sculpt?": lambda value: not formats.check_sculpt(value), "body?": _text, "hair?": _text, "outfit?": _text, "pieces?": [_text],
           **{f"{name}?": _number for name in _MENU["sliders"]}, **{f"{name}?": _colour for name in _MENU["colours"]}}
-_SOURCE = {"type": _text, "parts?": _PARTS, "file?": _file, "name?": (_text,), "licence?": [[_text]], "missing_faces?": [_text]}
+_SOURCE = {"type": _text, "plan?": lambda p: not formats.check_build(p), "parts?": _PARTS, "file?": _file, "name?": (_text,), "licence?": [[_text]], "missing_faces?": [_text]}
 _TAKE = {"id": _text, "file": _file, "mouth": _file, "seconds": _number, "check?": ({},)}
 _ACTION = {"who": is_id, "move": _text, "start": _number, "target?": (is_id,)}
 PROJECT = {

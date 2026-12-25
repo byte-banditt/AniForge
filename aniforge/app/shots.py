@@ -1,6 +1,6 @@
 """Screen 3: the storyboard. Every line and every shot can be changed here."""
 
-from PySide6.QtCore import QBuffer, QIODevice, QSignalBlocker, Qt, QUrl
+from PySide6.QtCore import QSignalBlocker, Qt, QUrl
 from PySide6.QtGui import QIcon, QImage, QPixmap
 from PySide6.QtMultimedia import QAudioOutput, QMediaPlayer
 from PySide6.QtWidgets import QCheckBox, QDialog, QDialogButtonBox, QDoubleSpinBox, QGridLayout, QHBoxLayout, QLineEdit, QMessageBox, QVBoxLayout, QWidget
@@ -10,6 +10,7 @@ from ..sarvam import director
 from ..shared import formats
 from ..shared.formats import CATALOGUE, full_shot
 from ..voice.takes import make_take, said
+from .build import image_png
 from .idea import SpeakButton
 from .scene import Theatre
 from .steps import in_words
@@ -28,18 +29,7 @@ def review_image(store, shot_id):
     if not root.is_relative_to(store.folder.resolve()) or not path.is_relative_to(root) or path.suffix.lower() != ".png":
         raise ValueError("Choose a rendered PNG from this project.")
     image = QImage(str(path), "PNG")
-    if image.isNull():
-        raise ValueError("Cannot open this still. Draw the shot again.")
-    if max(image.width(), image.height()) > 768:
-        image = image.scaled(768, 768, Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.SmoothTransformation)
-    # Copy only the pixels, dropping embedded paths, comments and other metadata.
-    image = image.convertToFormat(QImage.Format.Format_RGB32)
-    pixels = QImage(image.constBits(), image.width(), image.height(), image.bytesPerLine(), image.format())
-    buffer = QBuffer()
-    buffer.open(QIODevice.OpenModeFlag.WriteOnly)
-    if not pixels.save(buffer, "PNG"):
-        raise ValueError("Cannot prepare the picture for review.")
-    return bytes(buffer.data())
+    return image_png(image)
 
 
 def names(group):

@@ -596,3 +596,47 @@ def test_silent_script_keeps_manual_look_and_resets_on_new_project(qt, window, m
     window.show_page("Settings")
     window.pages["Settings"].studio.click()
     assert config.settings()["studio_models"] is False and window._sarvam is None
+
+
+def test_workshop_preview_cancel_apply_and_undo(qt, window, monkeypatch, tmp_path):
+    from PySide6.QtWidgets import QDialog, QFileDialog
+    from PySide6.QtGui import QImage
+    from aniforge.app import workshop
+    from test_workshop import BRIEF, REVIEW, Renderer, client, plan
+    window.new_project()
+    window.show_page("Characters")
+    page = window.pages["Characters"]
+    source = tmp_path / "reference.png"
+    image = QImage(64, 64, QImage.Format.Format_RGB32)
+    image.fill(0x0099ee)
+    image.save(str(source))
+    api = client(tmp_path, BRIEF, plan(), REVIEW, BRIEF, plan(), REVIEW)
+    window._sarvam = api
+    monkeypatch.setattr(window, "has_blender", lambda: True)
+    monkeypatch.setattr(window, "blender", Renderer)
+    monkeypatch.setattr(QFileDialog, "getOpenFileName", lambda *a: (str(source), ""))
+    def fill(dialog):
+        dialog.name.setText("Blue")
+        dialog.choose()
+        assert dialog.reference
+        dialog.rounds.setCurrentIndex(2)
+        return QDialog.DialogCode.Accepted
+    monkeypatch.setattr(workshop.Brief, "exec", lambda _: QDialog.DialogCode.Rejected)
+    page.build.click()
+    assert not api._sdk.sent and not window.store.project["characters"]
+    monkeypatch.setattr(workshop.Brief, "exec", fill)
+    replies = iter((QDialog.DialogCode.Rejected, QDialog.DialogCode.Accepted))
+    monkeypatch.setattr(workshop.Results, "exec", lambda _: next(replies))
+    page.build.click()
+    wait(qt, window)
+    assert not window.store.project["characters"] and not window.failures
+    page.build.click()
+    wait(qt, window)
+    assert not window.failures and not window.store.problems()
+    assert page.cards["actor"].picture_path().is_file()
+    assert page.cards["actor"].export.isVisible()
+    assert "reference.png" not in (window.store.folder / "project.json").read_text(encoding="utf8")
+    window.show_page("Idea")
+    assert window.pages["Idea"].keep_builds.isChecked()
+    window.undo_action.trigger()
+    assert not window.store.project["characters"]

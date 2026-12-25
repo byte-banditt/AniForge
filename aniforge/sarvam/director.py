@@ -181,19 +181,25 @@ def frame_gesture(shot):
         shot["camera"] = "pull_back_slow"
 
 
-def write_script(sarvam, idea, max_seconds=30.0, languages=("hi-IN", "mr-IN"), silent=False):
+def write_script(sarvam, idea, max_seconds=30.0, languages=("hi-IN", "mr-IN"), silent=False, roles=None):
     """Story in English, then the words in one language at a time, then the shots.
 
     Asked for everything at once, 105B mixed up Hindi and Marathi and reused lines.
     """
     studio = getattr(sarvam, "studio", False)
+    roles = roles or {}
     most = 0 if silent else max(2, round(max_seconds / 6))
     fewest = 0 if silent else max(1, most - 1)
 
     def build_story(answer):
         characters, lines = [], []
-        for person, language in zip(answer["characters"], languages, strict=True):
-            characters.append({"id": _name_id(person["name"], [c["id"] for c in characters]), "name": person["name"].strip(),
+        for index, (person, language) in enumerate(zip(answer["characters"], languages, strict=True)):
+            if index in roles:
+                actor = roles[index]
+                characters.append({"id": actor["id"], "name": actor["name"], "description": actor.get("description", ""),
+                                   "source": actor["source"], "language": language, "voice_brief": actor.get("voice_brief") or person.get("voice_brief", "")})
+                continue
+            characters.append({"id": _name_id(person["name"], [c["id"] for c in [*roles.values(), *characters]]), "name": person["name"].strip(),
                                "language": language, "description": _one_person(person["description"]), "voice_brief": person.get("voice_brief", "")})
         for number, line in enumerate(answer["lines"], 1):
             lines.append({"id": f"line_{number:02}", "who": characters[int(line["who"]) - 1]["id"], "direction": line["direction"],
@@ -212,6 +218,10 @@ def write_script(sarvam, idea, max_seconds=30.0, languages=("hi-IN", "mr-IN"), s
         return story, twins + formats.check_characters(characters) + formats.check_lines(lines, [c["id"] for c in characters])
 
     rules = WRITER_RULES.replace(LOCATION_RULES, "Describe the place and action in the story. The art director builds the set separately.") if studio else WRITER_RULES
+    if roles:
+        designs = {i+1: [c["name"], c.get("description", "")] for i, c in roles.items()}
+        rules += ("\nThese roles already have designs. Keep the following names and anatomy by character number, "
+                  "including nonhuman actors. Ignore human design rules for them. " + json.dumps(designs, ensure_ascii=False))
     if silent:
         rules += "\nThis is a silent film. Use no speech. Convey the story in physical beats. Return lines=[]."
     story = _ask(sarvam, "story", formats.story_schema(len(languages), fewest, most, studio), [
@@ -313,7 +323,7 @@ def apply_script(project, script, idea):
     characters = []
     for c in script["characters"]:
         previous = made.get(c["id"])
-        source = previous if previous and (previous["type"] == "vrm" or "setting" not in script) else c.get("source")
+        source = previous if previous and (previous["type"] == "vrm" or (previous["type"] != "build" and "setting" not in script)) else c.get("source")
         characters.append({**c, "source": source})
     style = script.get("style") or project.get("style", formats.DEFAULT_STYLE)
     if "setting" in script:

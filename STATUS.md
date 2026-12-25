@@ -1,6 +1,14 @@
 # Status
 
-Updated 25 December 2026. Words used here: **works** (run for real), **failed**, **untested**.
+Updated 26 December 2026. Words used here: **works** (run for real), **failed**, **untested**.
+
+## Windows character workshop
+
+- Windows tests passed in groups with 208 non-renderer checks and 14 Blender checks, including the new workshop rig export. One Unix shell stand-in was skipped. The earlier 214-test run below predates the workshop.
+- Tested GLM and DeepSeek with an original clockwork owl brief, then used its Blender render as the reference for a jade variant. The ledger estimated 2.12061 credits in total for these workshop runs. No speech requests were made.
+- The first owl lacked a second eye. The builder now mirrors a lone eye when the design specifies a pair. Blender adds bridges at joint gaps. GLM flagged other differences, and revisions still missed some details. For the local Jade Clockwork example we manually removed a dark panel that covered the cream breast.
+- Reopened the edited example in Blender 5.3.1 and verified 7 bones, 60 bound meshes and wing movement. The Windows app opened the saved project and offered playback of the 72-frame preview. The workshop exports a posed rig and uses rigid skinning. Accurate reconstruction from one image and general motion retargeting remain unverified.
+- The optional `build` source requires the matching Windows branch renderer. Cross-platform review is pending.
 
 ## Windows director branch
 

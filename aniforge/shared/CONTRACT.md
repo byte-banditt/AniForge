@@ -23,7 +23,7 @@ job/
 | `style` | One name from `styles` in `catalogue.json`: how the whole film is drawn. Without it: `cel` |
 | `setting` | Optional location plan with `layers` and optional `art`. Validate with `check_setting` |
 | `render` | The shot IDs to render in this run. Other shots are only listed for timing |
-| `characters[].source` | `{"type": "maker", "parts": {...}}` or `{"type": "vrm", "file": "characters/..."}` |
+| `characters[].source` | `{"type": "maker", "parts": {...}}`, `{"type": "build", "plan": {...}}` or `{"type": "vrm", "file": "characters/..."}` |
 | `shots[].frames`, `first_frame` | Shot length, and its place in the film |
 | `shots[].focus` | Character IDs the camera should look at |
 | `shots[].direction`, `strength` | Acting for the speaker. Look up face and body in `catalogue.json` |
@@ -43,6 +43,14 @@ A location can have 1 to 12 layers. A `profile` landmark stores 2 to 12 width fr
 Silent films have an empty `lines` list. Their shots have null line, audio, mouth and caption fields. Gesture stills sample the action so shorter movements remain visible. No audio take is required for these shots.
 
 Maker designs store the final slider values and optional sculpted details in the project. An optional `trouser_colour` separates trousers from the upper garment. Each detail has three control points in centimetres relative to its bone, a width, tip radius, thickness ratio, colour and mirror flag. The renderer never executes code from a design. Use the same renderer revision on both computers for these jobs.
+
+### Constructed actors
+
+A `build` source contains a `plan` with `bones` and `forms`, validated by `check_build`. Bone names are unique local IDs. The root has body motion, an empty parent, and exactly one descendant has head motion. Each later parent precedes its children. Pivots and geometry share centimetre rest coordinates with +Z up, -Y forward and +X toward the actor's left. The renderer fits this volume to the stage.
+
+Each form attaches to one bone. A second bone name in `mirror` reflects the geometry across X=0 with reversed winding. Box and ellipsoid points are centre and half-extents. Sweep points add two radii to each XYZ centre. A mesh carries XYZ vertices and zero-based triangles. Motion channels drive the joints. No executable text or file references belong in a plan. The source contributes to the normal shot cache key.
+
+The standalone `--build ORDER.json OUTPUT_FOLDER` command takes a character with a build source and writes `front.png`, `side.png`, `back.png`, `angle.png` and `character.blend`. The app uses a fresh temporary directory and saves only the approved character and locally requested exports.
 
 ## What the Windows side delivers
 

@@ -17,7 +17,7 @@ sys.path.insert(0, str(HERE))
 sys.path.insert(0, str(HERE.parent / "shared"))
 sys.dont_write_bytecode = True
 
-from formats import check_setting, check_parts  # noqa: E402
+from formats import check_setting, check_parts, check_build  # noqa: E402
 from film import make_film, pictures  # noqa: E402
 from shoot import Shot, Studio  # noqa: E402
 
@@ -37,6 +37,8 @@ def read_job(folder):
     for character in job["characters"]:
         if character["source"]["type"] == "maker":
             problems.extend(check_parts(character["source"]["parts"]))
+        elif character["source"]["type"] == "build":
+            problems.extend(check_build(character["source"].get("plan")))
     if problems:
         raise ValueError("\n".join(problems))
     for shot in job["shots"]:  # these become names of folders
@@ -123,9 +125,32 @@ def render_character(order, target):
     save(studio, target.resolve())
 
 
+def build_views(order, folder):
+    """Only a fresh plan can produce a rig. No scripts or files from model output are opened."""
+    character = json.loads(order.read_text(encoding="utf-8"))
+    if character["source"].get("type") != "build" or check_build(character["source"].get("plan")):
+        raise ValueError("Invalid character construction plan.")
+    folder.mkdir(parents=True, exist_ok=True)
+    studio = Studio({"mode": "still", "resolution": [600, 600], "fps": 24, "turntable": True,
+                     "characters": [character], "style": character.get("style", "cel")}, folder)
+    for name, angle in (("front", 0), ("side", 90), ("back", 180), ("angle", 32)):
+        studio.portrait(character["id"], angle)
+        save(studio, folder / f"{name}.png")
+    import bpy
+    studio.portrait(character["id"], 0)
+    studio.scene.render.filepath = "//renders/"
+    rig = studio.people[character["id"]].armature
+    rig.show_in_front = True
+    rig.select_set(True)
+    bpy.context.view_layer.objects.active = rig
+    bpy.ops.wm.save_as_mainfile(filepath=str(folder / "character.blend"), compress=True)
+
+
 def main(arguments):
     try:
-        if len(arguments) == 3 and arguments[0] == "--character":
+        if len(arguments) == 3 and arguments[0] == "--build":
+            build_views(Path(arguments[1]).resolve(), Path(arguments[2]).resolve())
+        elif len(arguments) == 3 and arguments[0] == "--character":
             render_character(Path(arguments[1]), Path(arguments[2]))
         elif len(arguments) == 1:
             render_job(Path(arguments[0]))

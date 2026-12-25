@@ -45,7 +45,7 @@ class SettingsPage(Page):
         sarvam.box.addLayout(fields)
         sarvam.add(self.key_state)
         sarvam.add(label("What is sent to Sarvam: your recordings, your ideas and scripts, character descriptions, and the made voices when their words are checked. "
-                         "Only Review still sends one picture to GLM, after confirmation. Videos and 3D files stay local. All voices in your films are AI-generated.", "soft"))
+                         "Review still and the character workshop send confirmed images to GLM. The workshop also sends generated views for review. Videos and 3D files stay local. All voices in your films are AI-generated.", "soft"))
 
         blender = Panel("Blender")
         self.path = QLineEdit()

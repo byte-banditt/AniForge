@@ -100,7 +100,9 @@ class Studio:
         self.setting = job.get("setting")
         self.scenery = bpy.data.collections.new(self.setting["name"] if self.setting else "courtyard")
         scene.collection.children.link(self.scenery)
-        if self.setting:
+        if job.get("turntable"):
+            scene.world.node_tree.nodes["Background"].inputs[0].default_value = (.58, .62, .71, 1)
+        elif self.setting:
             STYLE["line"] *= self.setting["ink"]
             STYLE["shade"] *= self.setting["shade"]
             location(self.scenery, self.setting)
@@ -110,14 +112,21 @@ class Studio:
                                                  for shot in job.get("shots", []) for a in shot["actions"])
         self.people = {character["id"]: person(character, scene.collection, folder, articulated) for character in job["characters"]}
 
-    def portrait(self, name):
+    def portrait(self, name, angle=22):
         """One character on its own, from head to foot, turned a little."""
         person, view = self.people[name], Vector((0, -3.75, 1.15))
-        person.stand(sample("idle", 0), (0, 0, 0), 22)
+        person.stand(sample("idle", 0), (0, 0, 0), angle)
         person.show({"face": "calm", "strength": 1, "mouth": {}, "blink": 0, "look": 0, "gap": 0}, 0)
         person.lines(.0035 * STYLE["line"])
         self.sun.rotation_euler = (math.radians(50), 0, math.radians(18))
-        self.camera.matrix_world, self.camera.data.angle = look_from(view, Vector((0, 0, .93 * person.scale))), math.radians(34)
+        if hasattr(person, "span"):
+            self.camera.data.type = "ORTHO"
+            ratio = max(1, self.scene.render.resolution_y / self.scene.render.resolution_x)
+            self.camera.data.ortho_scale = max(person.height, person.span * ratio) * 1.16
+            middle = Vector((0, 0, person.height / 2))
+            self.camera.matrix_world = look_from(middle + Vector((0, -4, .16)), middle)
+        else:
+            self.camera.matrix_world, self.camera.data.angle = look_from(view, Vector((0, 0, .93 * person.scale))), math.radians(34)
 
     def picture(self, path):
         self.scene.render.filepath = render_path(path)
@@ -127,6 +136,9 @@ class Studio:
 def person(character, collection, folder, articulated=False):
     if character["source"]["type"] == "maker":
         return Person(character, collection, articulated)
+    if character["source"]["type"] == "build":
+        from constructed import Constructed
+        return Constructed(character, collection)
     from imported import Imported
     return Imported(character, collection, folder)
 
@@ -141,7 +153,7 @@ class Shot:
         for number, (name, who) in enumerate(studio.people.items()):
             who.restart()
             self.actors[name] = Actor(who, 1 if number % 2 else -1, "guard" if fight else "idle", self.length)
-        if studio.setting and len(self.actors) == 1:
+        if (studio.setting or any(hasattr(p, "span") for p in studio.people.values())) and len(self.actors) == 1:
             solo = next(iter(self.actors.values()))
             solo.place, solo.ahead, solo.facing = Vector((0, 0, 0)), Vector((.342, -.94, 0)), 20
         for action in shot["actions"]:
@@ -157,7 +169,7 @@ class Shot:
         self.fight = fight
         moment = self.hits[0][0] if self.hits else shot["line_start"]
         self.jolts = [hit[0] for hit in self.hits] or [moment]
-        self.look = camera_plan(shot["camera"], self.actors, shot["focus"], self.length, moment, bool(studio.setting))
+        self.look = camera_plan(shot["camera"], self.actors, shot["focus"], self.length, moment, bool(studio.setting) or hasattr(self.actors[shot["focus"][0]].person, "span"))
         lead = self.actors[shot["focus"][0]]
         powered = next((a for a in shot["actions"] if a["move"] == "power_up"), None)
         # The light comes over the camera's shoulder, and in a talking shot from the side the speaker looks at.

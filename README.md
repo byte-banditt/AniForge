@@ -43,14 +43,23 @@ If your system is set to show less motion, the app does not move by itself.
 
 **File > Open The Last Gate** opens our own film as an example. **File > Open recent** lists your films. They are saved automatically in `AniForge` in your home folder.
 
+## Character workshop
+
+1. In **Characters**, select **Build from text or image**. You can start from an empty project or replace one actor. Give the actor a name and write a description, choose a PNG, JPEG or WebP image, or do both.
+2. Set the correction limit to zero, one or two. **Send and build** authorizes this run. GLM designs the anatomy, appearance and moving parts. DeepSeek specifies a skeleton, materials and geometry. Blender constructs and skins the model locally, then renders four views. GLM reviews each version and can request a new plan until it approves or the limit is reached.
+3. Compare versions and review notes. **Use this version** saves the plan. Cancel leaves the project alone. If a later revision fails, earlier complete renders remain available. A model verdict is advisory. Check the silhouette, joints and movement yourself.
+4. A new actor in an empty project gets a three-second wave shot. To write a film around it, switch to **Idea**, keep the workshop roles selected and describe the action. Only roles within the chosen cast size carry forward. **Save Blender rig** rebuilds an editable, posed .blend file locally. The file contains a rig, not a baked film. Edits in Blender do not sync back into the project.
+
+This workshop supports nonhuman silhouettes. It uses rigid skinning, up to 24 bones and 48 geometry instructions with optional mirrored copies. The model can specify individual vertices, triangles, curved sweeps, boxes and ellipsoids. Each actor still needs a body and a head. Single-image interpretation can miss depth, occluded details, clothing, joints and topology. Motion is adapted from the existing action set. A gesture may have no matching limb and detailed finger, leg contact and facial animation are limited. The regular maker and VRM imports remain available.
+
 ## Sarvam models
 
 | Model | Job |
 |---|---|
 | Saaras v4 | Writes down spoken ideas and changes, and checks the words of every made voice |
 | Sarvam 105B | Writes the script, translates lines and casts voices |
-| GLM-5.3 Flash | Designs character proportions, clothing, sculpted details, scenery and lighting. Reviews individual stills on request |
-| DeepSeek V4.1 Flash | Plans physical actions, camera moves and effects, and proposes shot edits |
+| GLM-5.3 Flash | Interprets briefs and reference images, designs characters, sets and lighting, reviews character views and individual stills |
+| DeepSeek V4.1 Flash | Plans mesh geometry, joints and corrections, stages actions and camera moves, proposes edits |
 | Bulbul v4 Flash, or Sarvam's latest TTS model | Speaks the lines |
 
 The Token Factory option in **Settings** is on by default. Turn it off to use 105B alone for text planning and hide image review. Each request reserves credits at that model's input and output rates. A retry makes a separate reservation.
@@ -60,10 +69,11 @@ The 700-credit local limit covers priced requests. Public installs use Flash. Pr
 ## Privacy and safety
 
 - Sent to Sarvam: your recordings, ideas, scripts, character descriptions, and the made voices when their words are checked.
-- Models, textures, videos and project files stay local. **Review still** sends the single confirmed image to GLM. The app copies the pixels into a new PNG up to 768 pixels per side and omits the project text, file path, audio and original metadata. You can cancel before upload.
+- Workshop runs send the confirmed brief and optional reference to GLM. Each visual review sends a sheet of views, including the reference when supplied. DeepSeek gets text and construction data. Images are reduced to at most 768 pixels per side and re-encoded without the original metadata. The project stores the chosen plan and portrait without the reference file. A stop cannot reverse requests already sent.
+- Blender files, textures, videos and project files stay local. **Review still** sends the single confirmed image to GLM. The app copies the pixels into a new PNG up to 768 pixels per side and omits the project text, file path, audio and original metadata. You can cancel before upload.
 - All voices are AI-generated.
 - The app never runs code written by a model. The app checks model answers against catalogues and numeric bounds before rendering.
-- Blender always starts with automatic scripts disabled. `.blend` files are refused, because they can contain scripts.
+- Blender always starts with automatic scripts disabled. `.blend` imports are refused because they can contain scripts. Workshop exports are built from a fresh scene.
 
 ## Art direction
 
@@ -71,7 +81,7 @@ The six starting looks support per-film ink and rim colours, lighting, shadows, 
 
 For example, try a solo harbour dance in bright colours with auburn curls, teal jacket, yellow trousers and a goodbye wave. Then try a moonlit manga mystery with a pale bob, long dark coat, faceted ice and a startled reaction. Use **Silent film** for both.
 
-The current renderer supports one location per project and up to two humanoid characters. It builds from rigged foundations and bounded shapes. Hair, garments and gestures have a finite set of starting forms. It can miss details or produce intersecting geometry. Casting uses available speaker IDs with directed delivery.
+The current renderer supports one location per project and up to two characters. The regular humanoid maker builds from rigged foundations and bounded shapes. Hair, garments and gestures have a finite set of starting forms. It can miss details or produce intersecting geometry. Casting uses available speaker IDs with directed delivery.
 
 ## For developers
 

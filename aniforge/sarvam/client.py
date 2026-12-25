@@ -23,7 +23,8 @@ LISTEN_PER_MINUTE = 0.49
 ARTIST = "glm5.3-flash"
 STORYBOARD = "deepseekv4.1-flash-1214"
 TOKEN_PRICES = {WRITER: (10, 25), ARTIST: (13.5, 45), STORYBOARD: (14, 55)}
-DEPARTMENTS = {"parts": ARTIST, "location": ARTIST, "review": ARTIST, "shots": STORYBOARD, "edit": STORYBOARD}
+DEPARTMENTS = {"design": ARTIST, "inspect": ARTIST, "parts": ARTIST, "location": ARTIST, "review": ARTIST,
+               "construct": STORYBOARD, "shots": STORYBOARD, "edit": STORYBOARD}
 
 
 class SarvamError(RuntimeError):
@@ -105,7 +106,7 @@ class Sarvam:
             max_tokens += 1600  # GLM bills its reasoning from the same output allowance.
         size = len(json.dumps(schema).encode()) + sum(len(m["content"].encode()) + 32 for m in messages)
         if picture is not None:
-            if model != ARTIST or name != "review" or not picture.startswith(b"\x89PNG\r\n\x1a\n"):
+            if model != ARTIST or name not in ("review", "design", "inspect") or not picture.startswith(b"\x89PNG\r\n\x1a\n"):
                 raise ValueError("Still review requires the studio models and a PNG.")
             width, height = (int.from_bytes(picture[i:i+4], "big") for i in (16, 20))
             if not (0 < width <= 768 and 0 < height <= 768 and len(picture) <= 2500000):

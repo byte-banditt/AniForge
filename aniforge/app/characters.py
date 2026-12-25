@@ -12,7 +12,7 @@ from ..sarvam import director
 from ..shared.formats import CATALOGUE, DEFAULT_STYLE, LANGUAGES, chosen_take
 from ..shared.job import design_inputs, digest
 from ..voice.takes import casting_key, make_take
-from . import vrm
+from . import vrm, workshop
 from .scene import Poster, colour_of
 from .steps import without_look
 from .ui import Page, Panel, TextBox, button, choose, combo, form, label, offer, row, set_slider, slider
@@ -61,13 +61,15 @@ class Card(Panel):
         self.description = TextBox(76, "A young guard with short silver hair, red scarf, serious eyes.")
         self.description.setAccessibleName("Description of the character")
         self.description.left.connect(lambda: self.change(description=self.description.toPlainText().strip()))
-        self.choose = button("Generate a new design", self.ask)
+        self.choose = button("Use humanoid maker", self.ask)
         self.load = button("Import...", self.import_file, tip="A character from a .vrm file whose licence allows your film")
         self.missing = label("", "soft")
+        self.build = button("Build from text or image…", lambda: workshop.start(page, self.character), main=True)
+        self.export = button("Save Blender rig…", lambda: workshop.export_rig(self))
         self.redraw_row = row(self.redraw)
         self.add(self.redraw_row)
         self.box.addLayout(who)
-        self.add(label("Look", "heading"), self.description, row(self.choose, self.load), self.missing, label("Voice", "heading"))
+        self.add(label("Look", "heading"), self.description, row(self.build, self.export), row(self.choose, self.load), self.missing, label("Voice", "heading"))
         self.box.addLayout(speech)
 
         self.imported = label()
@@ -220,6 +222,7 @@ class Card(Panel):
         lost = self.page.missing.get(self.id, [])
         self.missing.setText("You can go on. The app has no parts for this, so it is left out: " + "; ".join(m["asked"] + (f" (nearest: {m['nearest']})" if m["nearest"].lower() not in ("", "nothing", "none") else "") for m in lost) if lost else "")
         self.missing.setVisible(bool(lost))
+        self.export.setVisible(source.get("type") == "build")
         self.imported.setVisible(source.get("type") == "vrm")
         for part in (self.by_hand, self.maker):
             part.setVisible(source.get("type") == "maker")
@@ -244,7 +247,7 @@ class Card(Panel):
         self.redraw.setText("Show the new look" if shown else "Draw a picture")
         self.redraw_row.setVisible(path is not None and shown != path)
         self.try_voice.setEnabled(not busy and any(line["who"] == self.id for line in self.app.store.project["lines"]))
-        for one in (self.choose, self.redraw):
+        for one in (self.choose, self.redraw, self.build, self.export):
             one.setEnabled(not busy)
 
     def older_picture(self):
@@ -258,7 +261,9 @@ class CharactersPage(Page):
     def __init__(self, app):
         super().__init__(app, "Characters")
         self.missing, self.cards = {}, {}
-        self.empty = label("The characters come from the script. Write one on the Idea screen first, or open a sample from the File menu.", "soft")
+        self.empty = label("Build a rigged character from a description or an image. Start with a three-second motion test, or write a script on Idea first.", "soft")
+        self.build = button("Build from text or image…", lambda: workshop.start(self), main=True)
+        self.outer.addWidget(self.build)
         self.outer.addWidget(self.empty)
         area, column = self.scrolling()
         self.outer.addWidget(area)
@@ -320,6 +325,8 @@ class CharactersPage(Page):
     def refresh(self):
         ids = [c["id"] for c in self.app.store.project["characters"]]
         self.empty.setVisible(not ids)
+        self.build.setVisible(not ids)
+        self.build.setEnabled(not self.app.worker.busy)
         if list(self.cards) != ids:
             for card in self.cards.values():
                 card.hide()

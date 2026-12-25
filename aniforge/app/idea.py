@@ -111,6 +111,8 @@ class IdeaPage(Page):
         column.addLayout(fields)
         self.silent = QCheckBox("Silent film · tell the story through movement, without voice calls")
         column.addWidget(self.silent)
+        self.keep_builds = QCheckBox("Keep workshop actors in their current roles for the new script")
+        column.addWidget(self.keep_builds)
 
         self.others = QWidget()
         films = QVBoxLayout(self.others)
@@ -185,7 +187,7 @@ class IdeaPage(Page):
             return self.app.say("Describe the scene first: who is there, and what happens?")
         self.keep()
         if self.app.store.project["shots"] and QMessageBox.question(
-                self, "Replace the script?", "A new script replaces the generated cast, location, lines and shots. Imported characters with matching names stay. You can undo it.") != QMessageBox.StandardButton.Yes:
+                self, "Replace the script?", "A new script replaces the generated cast, location, lines and shots. Imported characters with matching IDs stay. Workshop roles follow your selection. You can undo it.") != QMessageBox.StandardButton.Yes:
             return
         languages = [code for code in (self.first.currentData(), self.second.currentData()) if code]
         seconds = float(self.length.value())
@@ -193,7 +195,12 @@ class IdeaPage(Page):
         chosen_style = None if self.auto_style.isChecked() else self.style.value()
         brief = idea if not chosen_style else f"{idea}\nRequired visual style: {chosen_style}."
         options = {"silent": True} if self.silent.isChecked() else {}
-        existing = {c["id"]: c.get("source") for c in self.app.store.project["characters"]}
+        cast = self.app.store.project["characters"]
+        if self.keep_builds.isChecked():
+            roles = {i: c for i, c in enumerate(cast[:len(languages)]) if (c.get("source") or {}).get("type") == "build"}
+            if roles:
+                options["roles"] = roles
+        existing = {c["id"]: c.get("source") for c in cast}
         missing = {}
 
         def write(tell):
@@ -237,12 +244,14 @@ class IdeaPage(Page):
             self.location.show_text("")
             self.location_store = self.app.store
             self.auto_style.setChecked(True)
+            self.keep_builds.setChecked(True)
             self.script_mode = None
         project = self.app.store.project
         mode = bool(project["shots"] and not project["lines"])
         if mode != self.script_mode:
             self.silent.setChecked(mode)
             self.script_mode = mode
+        self.keep_builds.setVisible(any((c.get("source") or {}).get("type") == "build" for c in project["characters"]))
         spoken = [c["language"] for c in project["characters"]]
         if spoken and spoken != self.spoken:  # as in the open film, until the user chooses something else for a new script
             choose(self.first, spoken[0])
@@ -276,7 +285,7 @@ class IdeaPage(Page):
             (names.get(l["who"], l["who"]), CATALOGUE["directions"].get(l["direction"], {}).get("label", "?"), l["text"], l["meaning"]) for l in project["lines"]])
         self.write.setVisible(bool(project["shots"]))
         self.write.setEnabled(not self.app.worker.busy)
-        for field in (self.silent, self.auto_style, self.style):
+        for field in (self.silent, self.auto_style, self.style, self.keep_builds):
             field.setEnabled(not self.app.worker.busy)
         self.show_projects(new=not project["shots"] and not project["idea"])
 
