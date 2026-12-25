@@ -69,6 +69,8 @@ These are first takes with the default voices. Nobody has listened to them, and 
 | Undo, versions of a line, a longer shot for longer speech | Works |
 | Character parts from a description | Works. Wishes that are not in the list, such as a spear, are reported |
 | Import of `.vrm`, versions 0 and 1 | Works, also with real characters from outside. Both pixiv characters were imported in the app window with its own buttons and licence question, drawn, and rendered as a preview of the sample: once both, once one of them with one of ours. They move, speak and fight. A script pressed the buttons and gave the file path, so the Mac's file dialog itself was not used |
+| Look of Tara, Rudra, the first shot and the film's style | Approved on 25 December by the Mac side's owner, who reports that the Windows side approved too. Rudra has grey hair now, because he is the older teacher. His face still looks young. The sample scene keeps his dark hair |
+| Tara and Rudra made in the app | **Not done.** The agent wrote their parts into a file (`tools/make_samples.py`), and nobody made them on the Characters screen from a description. G3 needs that |
 | Look of an imported face | **Not good yet:** in close-ups the shadow on the face has ragged edges around nose and mouth |
 | Recording with the microphone | Untested |
 | Character pictures, stills, preview | Work from the app window. Final video: see G2 |

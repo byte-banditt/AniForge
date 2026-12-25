@@ -51,6 +51,8 @@ TARA = person("Tara", "female", "hi-IN", hair_colour="#c9ced6", eye_colour="#8a2
               pieces=["scarf", "gloves"], piece_colour="#b3202c")
 RUDRA = person("Rudra", "male", "mr-IN", outfit="outfit_2", hair_colour="#4a4a4f", eye_colour="#3b2a1c", height=1.08,
                build=1.08, outfit_colour="#4b3a2a", pieces=["cape", "shoulder_armour"], piece_colour="#3a3a40")
+# Both owners chose grey hair for the film. The sample keeps the dark hair, because its films from Mac and Windows were compared.
+FILM_RUDRA = {**RUDRA, "source": {**RUDRA["source"], "parts": RUDRA["source"]["parts"] | {"hair_colour": "#a3a3a6"}}}
 LINES = [
     ("rudra", "neutral", None, "बाजूला हो, तारा.", "Step aside, Tara."),
     ("tara", "whisper", None, "नहीं, गुरुजी। आज नहीं।", "No, teacher. Not today."),
@@ -113,7 +115,7 @@ def save(folder, project):
 
 def main():
     film = formats.new_project("The Last Gate", seed=20261225)
-    film.update(max_seconds=45.0, main_film=True, characters=[TARA, RUDRA], lines=[line(n) for n in range(1, 9)], shots=FILM,
+    film.update(max_seconds=45.0, main_film=True, characters=[TARA, FILM_RUDRA], lines=[line(n) for n in range(1, 9)], shots=FILM,
                 idea="A stone courtyard in heavy rain. Tara guards a gate. Rudra, her old teacher, has come to break it. He was testing her all along.")
     save(SHARED / "last_gate", film)
 
