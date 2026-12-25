@@ -28,6 +28,8 @@ def _menu(group):
 WRITER_RULES = f"""You write short, original anime fight scenes for the screen, in English. Answer only in the given JSON format.
 
 - story: two or three sentences. Who wants what, how the fight turns, how it ends.
+- style is how the pictures are drawn. Only when the idea itself asks for a look, an anime style, colours or a mood of the pictures, choose the closest one. Otherwise not_asked. Rain, night or a sad story alone is not a style.
+{chr(10).join(f"  - {name}: {style['label']}, {style['look']}" for name, style in CATALOGUE['styles'].items())}
 - characters: give each a fitting Indian first name. Never use names or designs from existing shows, games or films. description is how the character looks. It starts with "A man", "A woman", "A boy" or "A girl", then age, hair, eyes, clothes and their colours.
 - They fight with bare hands. No weapons, neither in the lines nor in the looks, because the film cannot show them.
 - lines: in the order they are spoken. who is 1 for the first character and 2 for the second. meaning is the spoken line in English.
@@ -168,7 +170,8 @@ def write_script(sarvam, idea, max_seconds=30.0, languages=("hi-IN", "mr-IN")):
         for number, line in enumerate(answer["lines"], 1):
             lines.append({"id": f"line_{number:02}", "who": characters[int(line["who"]) - 1]["id"], "direction": line["direction"],
                           "sound": line["sound"], "text": line["meaning"], "meaning": line["meaning"]})
-        story = {"title": answer["title"], "story": answer["story"], "characters": characters, "lines": lines}
+        style = answer["style"] if answer["style"] in CATALOGUE["styles"] else None
+        story = {"title": answer["title"], "story": answer["story"], "style": style, "characters": characters, "lines": lines}
         twins = ["Give each character a different name."] if len({c["name"].lower() for c in characters}) < len(characters) else []
         return story, twins + formats.check_characters(characters) + formats.check_lines(lines, [c["id"] for c in characters])
 
@@ -184,7 +187,7 @@ def write_script(sarvam, idea, max_seconds=30.0, languages=("hi-IN", "mr-IN")):
             for line in own:
                 line["text"] = words[line["id"]]
 
-    script = {"title": story["title"], "characters": characters, "lines": lines}
+    script = {"title": story["title"], "style": story["style"], "characters": characters, "lines": lines}
     people, ids = [c["id"] for c in characters], [line["id"] for line in lines]
 
     slots = _places(ids, fights=len(people) > 1, long=max_seconds >= 40)
@@ -232,10 +235,12 @@ def _translate(sarvam, story, person, own):
 
 
 def apply_script(project, script, idea):
-    """A new project dict with the script in it. Characters that keep their ID keep their looks."""
+    """A new project dict with the script in it. Characters that keep their ID keep their looks.
+    When the idea asks for no style, the film keeps the one it has."""
     made = {c["id"]: c.get("source") for c in project["characters"]}
     characters = [{**c, "source": made.get(c["id"])} for c in script["characters"]]
-    return {**project, "title": script["title"], "idea": idea, "characters": characters, "lines": script["lines"], "shots": script["shots"]}
+    style = script.get("style") or project.get("style", formats.DEFAULT_STYLE)
+    return {**project, "title": script["title"], "style": style, "idea": idea, "characters": characters, "lines": script["lines"], "shots": script["shots"]}
 
 
 def _with(items, new):

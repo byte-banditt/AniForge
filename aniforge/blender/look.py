@@ -1,4 +1,6 @@
-"""Colours and lines: two flat tones with a hard edge, a pale rim, and dark outlines."""
+"""Colours and lines: two flat tones with a hard edge, a pale rim, dark outlines, and the anime styles."""
+
+import math
 
 import bpy
 import numpy as np
@@ -6,6 +8,78 @@ import numpy as np
 SKIN_SHADE, CLOTH_SHADE = (.78, .52, .52, 1), (.46, .45, .64, 1)
 INK = (.012, .010, .022, 1)
 FOG = (.105, .140, .235, 1)
+
+# What each style in catalogue.json changes. The values here are "cel", the look of the main film.
+# line: width of the outlines, ink: their colour, lit: how much light a surface needs to be bright, shade: how dark it is
+# without. Then the finished picture: colour, gain and lift (red, green, blue), bloom, and dots as in a printed manga.
+CEL = {"line": 1, "ink": INK, "lit": .30, "shade": 1, "colour": 1, "gain": (1, 1, 1), "lift": (0, 0, 0), "bloom": 0, "dots": False}
+STYLES = {
+    "cel": {},
+    "pastel": {"line": .7, "ink": (.16, .07, .14, 1), "lit": .20, "shade": .45, "colour": 1.55, "gain": (.66, .62, .62), "lift": (.38, .37, .40), "bloom": .08},
+    "retro": {"line": 1.3, "lit": .42, "colour": .62, "gain": (1.22, 1.06, .84), "lift": (-.05, -.06, -.02)},
+    "manga": {"line": 2.2, "ink": (0, 0, 0, 1), "colour": 0, "gain": (1.45, 1.45, 1.45), "lift": (-.06, -.06, -.06), "dots": True},
+    "vivid": {"line": 1.9, "ink": (0, 0, 0, 1), "lit": .34, "colour": 1.4, "gain": (1.32, 1.32, 1.32), "lift": (-.07, -.07, -.07)},
+    "neon": {"line": .9, "ink": (.05, .0, .09, 1), "lit": .38, "colour": 1.5, "gain": (1.25, .86, 1.45), "lift": (.02, -.06, .05), "bloom": .7},
+}
+STYLE = dict(CEL)
+
+
+def use_style(name, scene):
+    """Call it once the size of the picture is set, and before anything is drawn, because the materials read STYLE."""
+    if name not in STYLES:
+        raise ValueError(f"The style {name!r} is not known. This job was made by another version of AniForge.")
+    STYLE.update({**CEL, **STYLES[name]})
+    if any(STYLE[part] != CEL[part] for part in ("colour", "gain", "lift", "bloom", "dots")):
+        scene.compositing_node_group = _finished_picture(scene.render.resolution_x)
+
+
+def _finished_picture(wide):
+    """Works on the picture after all shapes are drawn. The captions come later, so they stay as they are."""
+    tree = bpy.data.node_groups.new("style", "CompositorNodeTree")
+    tree.interface.new_socket("Image", in_out="OUTPUT", socket_type="NodeSocketColor")
+    nodes = Nodes(tree)
+    raw = tree.nodes.new("CompositorNodeRLayers")
+    picture = raw.outputs["Image"]
+    if STYLE["bloom"]:
+        glare = tree.nodes.new("CompositorNodeGlare")
+        glare.inputs["Type"].default_value = "Bloom"
+        glare.inputs["Threshold"].default_value, glare.inputs["Strength"].default_value = .55, STYLE["bloom"]
+        nodes.set(glare.inputs["Image"], picture)
+        picture = glare.outputs["Image"]
+    if not STYLE["colour"]:  # weighed for the eye: without this, a dark red would become white
+        grey = tree.nodes.new("CompositorNodeRGBToBW")
+        nodes.set(grey.inputs[0], picture)
+        picture = grey.outputs[0]
+    # Colours are changed as the eye sees them, not as light is added up.
+    picture = nodes.add("Gamma", picture, 1 / 2.2).outputs[0]
+    strong = tree.nodes.new("CompositorNodeHueSat")
+    nodes.set(strong.inputs["Image"], picture)
+    strong.inputs["Saturation"].default_value = STYLE["colour"]
+    picture = nodes.add("VectorMath", strong.outputs[0], STYLE["gain"], STYLE["lift"], operation="MULTIPLY_ADD").outputs[0]
+    picture = nodes.add("VectorMath", picture, (0, 0, 0), operation="MAXIMUM").outputs[0]
+    picture = nodes.add("VectorMath", picture, (1, 1, 1), operation="MINIMUM").outputs[0]
+    if STYLE["dots"]:
+        picture = _dots(nodes, picture, raw.outputs["Image"], wide)
+    end = tree.nodes.new("NodeGroupOutput")
+    nodes.set(end.inputs[0], nodes.add("Gamma", picture, 2.2).outputs[0])
+    return tree
+
+
+def _dots(nodes, picture, size, wide):
+    """Black, white, and between them dots that grow as the picture gets darker. A dot is a whole number of pixels wide,
+    otherwise dots and pixels drift against each other and draw a pattern of their own."""
+    grey = nodes.add("SeparateXYZ", picture).outputs[0]
+    place = nodes.tree.nodes.new("CompositorNodeImageCoordinates")
+    nodes.set(place.inputs[0], size)
+    across = nodes.add("SeparateXYZ", place.outputs["Pixel"])
+    x, y = across.outputs[0], across.outputs[1]
+    step = 2 * max(3, round(wide / 320))
+    waves = [nodes.math("COSINE", nodes.math("MULTIPLY", nodes.math(way, x, y), math.tau / step)) for way in ("ADD", "SUBTRACT")]
+    raster = nodes.math("MULTIPLY_ADD", nodes.math("ADD", *waves), .16)
+    raster.node.inputs[2].default_value = .44  # from .12 to .76: what is darker is black, what is lighter is white
+    edge = nodes.math("MULTIPLY_ADD", nodes.math("SUBTRACT", grey, raster), 6)
+    edge.node.inputs[2].default_value = .5
+    return nodes.math("MINIMUM", nodes.math("MAXIMUM", edge, 0), 1)
 
 
 def linear(colour):
@@ -77,8 +151,8 @@ def _toon():
         return bpy.data.node_groups["AniForge Toon"]
     nodes, start, end = _group("AniForge Toon", [("Colour", "NodeSocketColor", (1, 1, 1, 1)), ("Shade", "NodeSocketColor", CLOTH_SHADE), ("Rim", "NodeSocketFloat", .5)])
     light = nodes.add("RGBToBW", nodes.add("ShaderToRGB", nodes.add("BsdfDiffuse", (1, 1, 1, 1)).outputs[0]).outputs[0]).outputs[0]
-    lit = nodes.math("GREATER_THAN", light, .30)
-    shade = nodes.mix(1.0, start.outputs["Colour"], start.outputs["Shade"], "MULTIPLY")
+    lit = nodes.math("GREATER_THAN", light, STYLE["lit"])
+    shade = nodes.mix(STYLE["shade"], start.outputs["Colour"], start.outputs["Shade"], "MULTIPLY")
     colour = nodes.mix(lit, shade, start.outputs["Colour"])
     edge = nodes.math("GREATER_THAN", nodes.add("LayerWeight", .5).outputs["Facing"], .80)
     up = nodes.math("GREATER_THAN", nodes.add("SeparateXYZ", nodes.add("NewGeometry").outputs["Normal"]).outputs[2], .15)
@@ -157,7 +231,7 @@ def ink():
     if "ink" in bpy.data.materials:
         return bpy.data.materials["ink"]
     material, nodes, end = _material("ink")
-    nodes.tree.links.new(nodes.add("Emission", INK).outputs[0], end.inputs[0])
+    nodes.tree.links.new(nodes.add("Emission", STYLE["ink"]).outputs[0], end.inputs[0])
     material.use_backface_culling = material.use_backface_culling_shadow = True
     return material
 

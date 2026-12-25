@@ -3,6 +3,7 @@
   "version": 1,
   "title": "The Last Gate",
   "seed": 20261225,
+  "style": "cel",
   "max_seconds": 45.0,
   "idea": "A stone courtyard in heavy rain. Tara guards a gate. Rudra, her old teacher, has come to break it. He was testing her all along.",
   "characters": [

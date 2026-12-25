@@ -3,6 +3,7 @@
   "version": 1,
   "title": "Sample: one shout, one kick",
   "mode": "preview",
+  "style": "cel",
   "fps": 24,
   "resolution": [
     640,

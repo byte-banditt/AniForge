@@ -153,7 +153,7 @@ def test_listen(make):
     assert sarvam._sdk.sent[0]["model"] == "saaras:v4"
 
 
-STORY = {"title": "The Gate", "story": "They fight.", "characters": [{"name": "Tārā", "description": "d"}, {"name": "Rudra", "description": "d"}],
+STORY = {"title": "The Gate", "story": "They fight.", "style": "not_asked", "characters": [{"name": "Tārā", "description": "d"}, {"name": "Rudra", "description": "d"}],
          "lines": [{"who": n % 2 + 1, "direction": "shout", "sound": None, "meaning": f"Line {n}"} for n in range(4)]}
 HINDI = {"line_01": {"english": "x", "hindi": "रुको!"}, "line_03": {"english": "x", "hindi": "अब बस।"}}
 MARATHI = {"line_02": {"english": "x", "marathi": "नाही!"}, "line_04": {"english": "x", "marathi": "जा आता."}}
@@ -178,6 +178,15 @@ def test_script_is_built_by_the_app_from_small_answers(make):
     assert [shot["line"] for shot in project["shots"]] == [None, "line_01", "line_02", None, None, "line_03", None, "line_04"]
     assert [shot["actions"][0]["target"] for shot in project["shots"]] == [None, None, None, "rudra", "rudra", None, "rudra", None]
     assert sarvam.ledger.summary()["spent"] == pytest.approx(4 * (0.01 + 0.05))
+
+
+def test_the_style_comes_from_the_idea_and_else_stays(make):
+    script = director.write_script(make({**STORY, "style": "manga"}, HINDI, MARATHI, raw_shots()), "a black-and-white manga fight")
+    project = director.apply_script(new_project(), script, "idea")
+    assert project["style"] == "manga" and check_project(project) == []
+    silent = director.write_script(make(STORY, HINDI, MARATHI, raw_shots()), "a fight")
+    assert director.apply_script(project, silent, "idea")["style"] == "manga"
+    assert new_project()["style"] == "cel" and all(f"- {name}: " in director.WRITER_RULES for name in CATALOGUE["styles"])
 
 
 def test_both_fighters_are_seen_in_every_fight(make):

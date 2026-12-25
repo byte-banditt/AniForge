@@ -3,6 +3,7 @@
   "version": 1,
   "title": "Sample: one shout, one kick",
   "seed": 7,
+  "style": "cel",
   "max_seconds": 60.0,
   "idea": "Tara whispers, then shouts, then kicks.",
   "characters": [

@@ -91,6 +91,17 @@ def test_committed_sample_job_is_up_to_date(tmp_path):
     assert filecmp.cmpfiles(SHARED / "sample_job", tmp_path / "job", names, shallow=False)[0] == names
 
 
+def test_a_style_changes_every_shot_and_no_style_is_the_first_look(tmp_path):
+    folder, _ = sample(tmp_path)
+    made = {}
+    for style in ("cel", None, "manga"):
+        edit(folder, lambda p: p.update(style=style) if style else p.pop("style"))
+        made[style] = build_job(folder, tmp_path / "styled", "preview")
+    assert made[None] == made["cel"] and made["manga"]["style"] == "manga"
+    assert not set(keys(made["manga"]).values()) & set(keys(made["cel"]).values())
+    assert "Style: 'oil painting'" in problems(lambda p: p.update(style="oil painting"))
+
+
 def test_changing_one_line_changes_only_its_own_shot(tmp_path):
     folder, job = sample(tmp_path)
     before = keys(build_job(folder, job))

@@ -151,7 +151,7 @@ def test_proposed_change_waits_for_approval(qt, window, monkeypatch):
 
 def test_idea_to_script(qt, window, monkeypatch):
     film = json.loads((SAMPLES / "last_gate/project.json").read_text(encoding="utf-8"))
-    script = {k: film[k] for k in ("title", "characters", "lines", "shots")}
+    script = {k: film[k] for k in ("title", "characters", "lines", "shots")} | {"style": "retro"}
     monkeypatch.setattr(director, "write_script", lambda *a: script)
     monkeypatch.setattr(QMessageBox, "question", lambda *a: QMessageBox.StandardButton.Yes)
     window.show_page("Idea")
@@ -162,6 +162,10 @@ def test_idea_to_script(qt, window, monkeypatch):
     wait(qt, window)
     assert window.store.project["title"] == "The Last Gate" and window.store.problems() == [] and "एक लड़ाई" in window.store.project["idea"]
     assert window.store.project["characters"][0]["source"]  # Tara keeps the look she already had
+    assert window.store.project["style"] == "retro" and page.style.currentText() == "Dark 90s"
+    page.style.setCurrentIndex(page.style.findData("pastel"))
+    page.restyle()
+    assert window.store.project["style"] == "pastel" and window.store.problems() == []
 
     def fails(*a):
         raise director.PlanError(["Give each character a different name."], {k: script[k] for k in ("title", "characters", "lines")})

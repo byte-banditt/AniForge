@@ -20,6 +20,7 @@ job/
 | Field | Meaning |
 |---|---|
 | `mode`, `resolution`, `fps` | `still` is one picture per shot, `preview` is small, `final` is 1920×1080 |
+| `style` | One name from `styles` in `catalogue.json`: how the whole film is drawn. Without it: `cel` |
 | `render` | The shot IDs to render in this run. Other shots are only listed for timing |
 | `characters[].source` | `{"type": "maker", "parts": {...}}` or `{"type": "vrm", "file": "characters/..."}` |
 | `shots[].frames`, `first_frame` | Shot length, and its place in the film |
@@ -75,7 +76,7 @@ Exit code 0 means everything asked for is on disk.
 ... --python aniforge/blender/render_job.py -- --character CHARACTER.json PICTURE.png
 ```
 
-`CHARACTER.json` is one entry of `characters`. For an imported file, `source.file` is relative to the folder of `CHARACTER.json`.
+`CHARACTER.json` is one entry of `characters`, and may have a `style`. For an imported file, `source.file` is relative to the folder of `CHARACTER.json`.
 
 ## Values the Windows side fills in
 

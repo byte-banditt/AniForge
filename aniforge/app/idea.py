@@ -4,7 +4,7 @@ from PySide6.QtWidgets import QMessageBox, QProgressBar, QSpinBox
 
 from .. import config
 from ..sarvam import director
-from ..shared.formats import CATALOGUE
+from ..shared.formats import CATALOGUE, DEFAULT_STYLE
 from .recorder import MAX_SECONDS, Recorder
 from .ui import Page, Panel, TextBox, button, choose, combo, form, label, offer, row
 
@@ -69,15 +69,18 @@ class IdeaPage(Page):
         self.length.setRange(15, 60)
         self.length.setValue(30)
         self.length.setSuffix(" seconds")
+        self.style = combo([(name, style["label"]) for name, style in CATALOGUE["styles"].items()], self.restyle)
         self.write = button("Write the script", self.start, main=True)
 
         idea = Panel("Describe the scene")
-        idea.add(label("Speak in any Indian language or in English, or type. You can correct the text before going on.", "soft"),
+        idea.add(label("Speak in any Indian language or in English, or type. You can correct the text before going on. "
+                       "Say the anime style too, for example soft pastel, dark 90s or black-and-white manga.", "soft"),
                  row(self.speak.button, self.speak.meter), self.text)
         fields = form()
         fields.addRow("First character speaks", self.first)
         fields.addRow("Second character speaks", self.second)
         fields.addRow("Film length, at most", self.length)
+        fields.addRow("Anime style", self.style)
         idea.box.addLayout(fields)
         idea.add(row(self.write))
         column.addWidget(idea)
@@ -91,6 +94,10 @@ class IdeaPage(Page):
     def offer_languages(self):
         offer(self.first, self.app.languages())
         offer(self.second, [("", "No second character"), *self.app.languages()])
+
+    def restyle(self):
+        self.app.store.apply({**self.app.store.project, "style": self.style.currentData()})
+        self.app.refresh()
 
     def heard(self, text):
         self.text.show_text(f"{self.text.toPlainText().rstrip()} {text}".strip())
@@ -127,7 +134,8 @@ class IdeaPage(Page):
             self.app.store.apply({**project, "max_seconds": seconds, "main_film": False})
             self.app.store.name_folder()
             self.app.refresh()
-            self.app.say("The script is ready." if not error else "The script needs a few corrections. They are listed on the Shots screen.")
+            chosen = f" The style closest to your description is {CATALOGUE['styles'][script['style']]['label']}." if script.get("style") else ""
+            self.app.say(("The script is ready." if not error else "The script needs a few corrections. They are listed on the Shots screen.") + chosen)
 
         self.app.run("Sarvam 105B is writing the script", write, done)
 
@@ -136,6 +144,7 @@ class IdeaPage(Page):
         project = self.app.store.project
         if not self.text.hasFocus():
             self.text.show_text(project["idea"])
+        choose(self.style, project.get("style", DEFAULT_STYLE))
         names = {c["id"]: c["name"] for c in project["characters"]}
         self.script.setVisible(bool(project["lines"]))
         self.title.setText(project["title"])

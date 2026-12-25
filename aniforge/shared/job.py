@@ -14,7 +14,7 @@ import shutil
 import wave
 from pathlib import Path
 
-from .formats import CATALOGUE, FPS, check_project, chosen_take, full_shot, shot_frames
+from .formats import CATALOGUE, DEFAULT_STYLE, FPS, check_project, chosen_take, full_shot, shot_frames
 
 MODES = {"still": (640, 360), "preview": (640, 360), "final": (1920, 1080)}
 
@@ -93,6 +93,8 @@ def build_job(project_dir, job_dir, mode="preview", shots=None):
         characters.append({"id": character["id"], "name": character["name"], "source": source})
 
     lines = {line["id"]: line for line in project["lines"]}
+    style = project.get("style", DEFAULT_STYLE)
+    styled = [] if style == DEFAULT_STYLE else [style]  # so films made before there were styles keep their keys
     job_shots, first_frame = [], 0
     for shot in map(full_shot, project["shots"]):
         line = lines.get(shot["line"])
@@ -110,12 +112,12 @@ def build_job(project_dir, job_dir, mode="preview", shots=None):
         else:
             entry["mouth"] = sound = None
         # The key covers everything that changes the pictures. Same key: the finished frames are reused.
-        entry["key"] = digest([1, mode, MODES[mode], CATALOGUE["version"], characters, entry])
+        entry["key"] = digest([1, mode, MODES[mode], CATALOGUE["version"], characters, entry, *styled])
         entry.update(first_frame=first_frame, audio=sound, caption=line["text"] if line else None)
         first_frame += entry["frames"]
         job_shots.append(entry)
 
-    job = {"format": "aniforge.job", "version": 1, "title": project["title"], "mode": mode, "fps": FPS,
+    job = {"format": "aniforge.job", "version": 1, "title": project["title"], "mode": mode, "style": style, "fps": FPS,
            "resolution": list(MODES[mode]), "frames": first_frame, "characters": characters,
            "shots": job_shots, "render": wanted, "output": "out"}
     job_dir.mkdir(parents=True, exist_ok=True)

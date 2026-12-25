@@ -283,6 +283,32 @@
       "label": "Title"
     }
   },
+  "styles": {
+    "cel": {
+      "label": "Cel-shaded",
+      "look": "two flat tones and dark outlines, like a game cutscene"
+    },
+    "pastel": {
+      "label": "Soft pastel",
+      "look": "light, gentle colours and thin lines, dreamy or cute"
+    },
+    "retro": {
+      "label": "Dark 90s",
+      "look": "faded warm colours and deep shadows, gritty, like an old video tape"
+    },
+    "manga": {
+      "label": "Black-and-white manga",
+      "look": "ink lines and printed dots, no colour"
+    },
+    "vivid": {
+      "label": "Bold and vivid",
+      "look": "thick lines and strong, bright colours, loud action"
+    },
+    "neon": {
+      "label": "Neon night",
+      "look": "glowing pink and violet light, a cyberpunk city mood"
+    }
+  },
   "parts": {
     "_help": "Only items pixiv itself lists as CC0. verified becomes true once the Windows side has loaded the item and saved its licence page.",
     "body": {

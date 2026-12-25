@@ -45,7 +45,7 @@ _SOURCE = {"type": _text, "parts?": _PARTS, "file?": _file, "name?": (_text,), "
 _TAKE = {"id": _text, "file": _file, "mouth": _file, "seconds": _number, "check?": ({},)}
 _ACTION = {"who": is_id, "move": _text, "start": _number, "target?": (is_id,)}
 PROJECT = {
-    "title": _text, "seed": lambda value: type(value) is int, "max_seconds": _number, "idea": _text,
+    "title": _text, "seed": lambda value: type(value) is int, "max_seconds": _number, "idea": _text, "style?": _text,
     "characters": [{"id": is_id, "name": _text, "language": _text, "description?": _text, "voices?": {}, "source?": (_SOURCE,)}],
     "lines": [{"id": is_id, "who": is_id, "direction": _text, "sound": (_text,), "text": _text, "meaning": _text,
                "takes?": [_TAKE], "take?": (_text,)}],

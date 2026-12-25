@@ -1,15 +1,18 @@
 """The real renderer in the real Blender, on a film of two short shots."""
 
+import itertools
 import json
 import shutil
 import struct
 import subprocess
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import pytest
 
 from aniforge import config
 from aniforge.app.blender import Blender, BlenderError, command
+from aniforge.shared.formats import CATALOGUE
 from aniforge.shared.job import build_job
 
 HERE = Path(__file__).parent
@@ -137,6 +140,26 @@ def test_a_film_is_checked_against_a_smaller_preview(film, tmp_path):
     put(kick[24], kick[18].name)
     code, said = check()
     assert code == 1 and "PROBLEM Look" in said and kick[18].name in said, said
+
+
+def test_every_style_draws_a_character_in_its_own_way(qt, tmp_path):
+    from PySide6.QtGui import QImage
+    character = json.loads((SAMPLE / "project.json").read_text(encoding="utf-8"))["characters"][0]
+
+    def draw(style):
+        place = tmp_path / str(style)  # three run at once, and each needs a folder of its own
+        place.mkdir()
+        order = place / "order.json"
+        order.write_text(json.dumps({**character, **({"style": style} if style else {})}), encoding="utf-8")
+        Blender(BLENDER).run("--character", order, place / "picture.png")
+        return QImage(str(place / "picture.png"))
+    with ThreadPoolExecutor(3) as pool:
+        plain, *drawn = pool.map(draw, [None, *CATALOGUE["styles"]])
+    assert drawn[0] == plain and all(one != other for one, other in itertools.combinations(drawn, 2))
+    manga = drawn[list(CATALOGUE["styles"]).index("manga")]
+    assert all(manga.pixelColor(x, y).hslSaturation() == 0 for x in range(0, 720, 30) for y in range(0, 900, 30))
+    with pytest.raises(BlenderError, match="'oil' is not known"):
+        draw("oil")
 
 
 @pytest.mark.parametrize("fighters", ["made", "imported"])

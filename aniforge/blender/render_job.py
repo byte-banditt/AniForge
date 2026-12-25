@@ -99,7 +99,7 @@ def render_job(folder):
 
 def render_character(order, target):
     character = json.loads(order.read_text(encoding="utf-8"))
-    studio = Studio({"mode": "final", "resolution": [720, 900], "fps": 24, "characters": [character]}, order.resolve().parent)
+    studio = Studio({"mode": "final", "resolution": [720, 900], "fps": 24, "characters": [character], "style": character.get("style", "cel")}, order.resolve().parent)
     studio.portrait(character["id"])
     save(studio, target.resolve())
 

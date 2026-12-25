@@ -8,7 +8,7 @@ from PySide6.QtWidgets import QCheckBox, QColorDialog, QFileDialog, QGridLayout,
 
 from ..config import write_json
 from ..sarvam import director
-from ..shared.formats import CATALOGUE, LANGUAGES
+from ..shared.formats import CATALOGUE, DEFAULT_STYLE, LANGUAGES
 from ..shared.job import digest
 from ..voice.takes import voice_for
 from . import vrm
@@ -142,20 +142,21 @@ class Card(Panel):
                             "licence": [list(item) for item in seen["licence"]], "licence_confirmed": True})
 
     def picture_path(self):
-        source = self.character.get("source")
-        return self.app.store.place() / "characters" / f"{self.id}-{digest(source)[:10]}.png" if source else None
+        source, style = self.character.get("source"), self.app.store.project.get("style", DEFAULT_STYLE)
+        look = source if style == DEFAULT_STYLE else [source, style]
+        return self.app.store.place() / "characters" / f"{self.id}-{digest(look)[:10]}.png" if source else None
 
     def draw(self):
         character, target = self.character, self.picture_path()
         if not target:
             return self.app.fail("Choose parts or import a character first.")
-        blender, folder = self.app.blender(), self.app.store.place()
+        blender, folder, style = self.app.blender(), self.app.store.place(), self.app.store.project.get("style", DEFAULT_STYLE)
 
         def task(tell):
             target.parent.mkdir(exist_ok=True)
             # Next to project.json, because an imported file is named relative to this folder.
             order = folder / f"{self.id}.character.json"
-            write_json(order, {k: character[k] for k in ("id", "name", "source")})
+            write_json(order, {**{k: character[k] for k in ("id", "name", "source")}, "style": style})
             try:
                 blender.run("--character", order, target)
             finally:

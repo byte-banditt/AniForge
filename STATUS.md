@@ -65,6 +65,7 @@ These are first takes with the default voices. Nobody has listened to them, and 
 | Window with Idea, Characters, Shots, Export and Settings | Works on the Mac. Tested without a screen, and opened once as a real window. The Mac side's owner used it by hand on 25 December, see the next row |
 | First use by hand | **Got stuck.** An English character had no voice: the app offered 11 languages, but had voices for Hindi and Marathi only. Fixed: English, Bengali, Gujarati, Kannada, Punjabi, Tamil and Telugu have voices now. Each of the 22 new voices made a real clip, and Saaras heard the right words in all 21 that it checked. Malayalam and Odia are not offered, because Sarvam names no Flash voice for them. Punjabi and Tamil have men's voices only. The note about missing parts looked like an error and now says that you can go on. A copy of the owner's own story then became a preview film in 105 seconds |
 | Spoken idea to finished preview video | Works, 3 of 3 times, in 104 to 115 seconds and for about 0.5 credits: 9 shots, 24 to 25 seconds, with voices, captions, rain and fights. A script pressed the app's own buttons, from "Record" to "Render a fast preview", and no code or file was edited. **The recording was a machine voice** given to the app in place of the microphone. Saaras heard the right words in all 15 lines. Nobody has judged the stories or listened to the voices |
+| Anime style from the description | Works on the Mac. Six styles: cel-shaded, soft pastel, dark 90s, black-and-white manga, bold and vivid, neon night. Sarvam 105B picks the closest one from the idea: right for 8 of 8 ideas in English, Hindi and Marathi, two of them without any wish for a style. The user can change it on the Idea screen. **Only these six:** any other wish becomes the closest of them, and the app says which. Cel-shaded is the look of the approved film: all 15 stills of The Last Gate are the same files as before. Nobody has judged the five new looks yet, and they were not drawn on Windows |
 | One wrong move corrected by hand | Works. The move was given to the other character on the Shots screen, and the new preview took 19 seconds instead of 98, because only that shot was rendered |
 | Sarvam 105B writes a valid script | 10 of 10 ideas, 2.6 to 5.1 seconds each. Nobody has judged the stories |
 | "Make this shot angrier" | Works. The line becomes angry, but the camera and strength stayed the same |
@@ -144,7 +145,7 @@ This was done by the same agent that wrote the app. G7 still needs a fresh revie
 
 ## Credits
 
-22.0 of 700 used, counted by the app from the price list. Not yet compared with the Sarvam dashboard.
+22.9 of 700 used, counted by the app from the price list. Not yet compared with the Sarvam dashboard.
 
 ## Waiting for people
 

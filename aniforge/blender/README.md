@@ -10,7 +10,7 @@ Turns a job folder into pictures and a film. The app starts it, and [CONTRACT.md
 | `people.py` | Skeleton solver, and the characters of the character maker: body, face, hair, cloth |
 | `imported.py` | Characters from `.vrm` files, versions 0 and 1 |
 | `stage.py` | Courtyard, 12 cameras, effects |
-| `look.py` | Two flat tones, outlines, impact frames |
+| `look.py` | Two flat tones, outlines, impact frames, and the six anime styles |
 | `sounds.py` | Rain, swings, hits and falls, calculated without sound files, and the mix with the voices. Plain Python |
 | `film.py` | Frames, sound and captions to `film.mp4` |
 | `probe_windows.py` | Regression checks for two real VRMs, voice length and literal output paths |
@@ -23,6 +23,7 @@ Turns a job folder into pictures and a film. The app starts it, and [CONTRACT.md
 - **Both bodies stand still for 2 or 4 frames at a hit.** Then the other one reacts with the `reaction` from the catalogue.
 - **Picture and sound share one rule for hits**, `fight` in `moves.py`. A hit sounds on the frame on which it lands, a block sounds softer, and a dodge leaves only the swing.
 - **Rain is heard only in shots with a rain effect.** It gets half as loud while somebody speaks.
+- **A style is one row of numbers** in `STYLES` in `look.py`: outlines, shadows, and a change of the finished picture. `cel` changes nothing, so it stays the look of the main film.
 - **Randomness comes only from the seed of the shot.** The same job gives the same picture files on the same computer.
 - **A stopped render goes on** at the first missing frame.
 

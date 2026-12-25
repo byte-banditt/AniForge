@@ -8,7 +8,7 @@ import bpy
 import numpy as np
 from mathutils import Matrix, Vector
 
-from look import no_notes, render_path, set_impact
+from look import STYLE, no_notes, render_path, set_impact, use_style
 from moves import ATTACKS, MOVES, Part, fight, freeze, sample, speak
 from people import Person
 from stage import FPS, Effects, camera_plan, courtyard, look_from, shake
@@ -85,6 +85,7 @@ class Studio:
         scene.view_settings.view_transform = "Standard"
         scene.world.node_tree.nodes["Background"].inputs[0].default_value = (0, 0, 0, 1)
         scene.render.resolution_x, scene.render.resolution_y = job["resolution"]
+        use_style(job.get("style", "cel"), scene)
         scene.render.resolution_percentage, scene.render.fps = 100, job["fps"]
         scene.render.image_settings.file_format, scene.render.image_settings.color_mode = "PNG", "RGB"
         self.sun = bpy.data.objects.new("sun", bpy.data.lights.new("sun", "SUN"))
@@ -104,7 +105,7 @@ class Studio:
         person, view = self.people[name], Vector((0, -3.75, 1.15))
         person.stand(sample("idle", 0), (0, 0, 0), 22)
         person.show({"face": "calm", "strength": 1, "mouth": {}, "blink": 0, "look": 0, "gap": 0}, 0)
-        person.lines(.0035)
+        person.lines(.0035 * STYLE["line"])
         self.sun.rotation_euler = (math.radians(50), 0, math.radians(18))
         self.camera.matrix_world, self.camera.data.angle = look_from(view, Vector((0, 0, .93 * person.scale))), math.radians(34)
 
@@ -220,7 +221,7 @@ class Shot:
         wide = scene.render.resolution_x / scene.render.resolution_y
         for actor in self.actors.values():
             away = (actor.person.point("chest") - at).length
-            actor.person.lines(min(.012, max(.0006, LINE_WIDTH * 2 * math.tan(math.radians(fov) / 2) * away)))
+            actor.person.lines(min(.012, max(.0006, LINE_WIDTH * 2 * math.tan(math.radians(fov) / 2) * away)) * STYLE["line"])
         who, since = self.glow
         self.studio.scenery.hide_render = self.effects.show(t, (view, fov, wide), (who.person.point("spine"), 1.75 * who.size) if t >= since else None, 1.0 if fast else 0.0)
 

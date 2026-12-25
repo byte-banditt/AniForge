@@ -25,6 +25,7 @@ COLOUR = re.compile(r"#[0-9a-fA-F]{6}")
 SAFE_FILE = re.compile(r"(?:[A-Za-z0-9_-][A-Za-z0-9_.-]*/)*[A-Za-z0-9_-][A-Za-z0-9_.-]*")
 
 CATALOGUE = json.loads(Path(__file__).with_name("catalogue.json").read_text(encoding="utf-8"))
+DEFAULT_STYLE = "cel"  # a project without a style looks like this
 SHOT_DEFAULTS = {"line": None, "line_start": 0.2, "strength": 0.6, "actions": [], "effects": []}
 
 
@@ -245,6 +246,7 @@ def check_project(project):
         return problems
     line_ids = [line.get("id") for line in project["lines"] if isinstance(line, dict)]
     problems += check_shots(project.get("shots"), line_ids, people, project.get("max_seconds", DEFAULT_MAX_SECONDS))
+    _known(project.get("style", DEFAULT_STYLE), "styles", "Style", problems)
     if not isinstance(project.get("seed"), int):
         problems.append("The project needs a whole-number seed.")
     for line in project["lines"]:
@@ -259,7 +261,7 @@ def check_project(project):
 
 
 def new_project(title="Untitled", seed=1):
-    return {"format": "aniforge.project", "version": 1, "title": title, "seed": seed,
+    return {"format": "aniforge.project", "version": 1, "title": title, "seed": seed, "style": DEFAULT_STYLE,
             "max_seconds": DEFAULT_MAX_SECONDS, "idea": "", "characters": [], "lines": [], "shots": []}
 
 
@@ -295,10 +297,13 @@ def _acting():
 
 
 def story_schema(people, low, high):
-    """`people` is how many characters, `low` and `high` how many lines."""
+    """`people` is how many characters, `low` and `high` how many lines.
+
+    The style is a word also when the idea asks for none. With null instead, 105B chose a style in 3 of 8 such ideas.
+    """
     character = _object(name=_TEXT, description=_TEXT)
     line = _object(who=_number(1, people) | {"type": "integer"}, **_acting(), meaning=_TEXT)
-    return _object(title=_TEXT, story=_TEXT, characters=_list(character, people, people), lines=_list(line, low, high))
+    return _object(title=_TEXT, story=_TEXT, style=_one_of(["not_asked", *CATALOGUE["styles"]]), characters=_list(character, people, people), lines=_list(line, low, high))
 
 
 def words_schema(line_ids, language):
