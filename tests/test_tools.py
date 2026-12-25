@@ -1,3 +1,4 @@
+import json
 import subprocess
 import sys
 from pathlib import Path
@@ -93,3 +94,12 @@ def test_the_package_for_windows(tmp_path, monkeypatch):
     assert not [name for name in names if name.startswith("job/out") or ".env" in name or "Spec" in name or "local/" in name]
     assert not [name for name in names if name.endswith(".vrm") or "windows-handoff" in name]
     assert start.count(b"\n") == start.count(b"\r\n")  # cmd.exe loses its place in files with Mac line ends
+
+    pack_windows.pack(project, tmp_path / "final.zip", "final")
+    with zipfile.ZipFile(tmp_path / "final.zip") as archive:
+        final = {name.removeprefix("AniForge_Final/") for name in archive.namelist()}
+        job = json.loads(archive.read("AniForge_Final/job/job.json"))
+        assert b"1920x1080" in archive.read("AniForge_Final/READ ME.txt")
+    assert job["mode"] == "final" and job["resolution"] == [1920, 1080]
+    assert {name.split("/")[1] for name in final if name.startswith("mac/shot_")} == {f"{shot['id']}-{shot['key'][:10]}" for shot in job["shots"]}
+    assert {name for name in final if name.startswith("code/")} == {name for name in names if name.startswith("code/")}

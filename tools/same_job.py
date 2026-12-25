@@ -3,12 +3,13 @@
     blender --background --factory-startup --disable-autoexec --python-exit-code 1 --python tools/same_job.py -- JOB_DIR OTHER_DIR RESULT_DIR
 
 Renders JOB_DIR the way the app does, then compares it with OTHER_DIR, which holds some pictures and the film from the
-other computer. Writes RESULT_DIR/result.txt and pictures of the largest differences. tools/pack_windows.py makes all
-of this ready to copy.
+other computer. Those may be a small preview while the job is the final film. Writes RESULT_DIR/result.txt, pictures of
+the largest differences, and the film if it is the final one. tools/pack_windows.py makes all of this ready to copy.
 """
 
 import json
 import platform
+import shutil
 import subprocess
 import sys
 import time
@@ -23,6 +24,9 @@ VISIBLE = .1  # a colour that is off by a tenth of the full range can be seen
 # Share of such pixels in one picture. Measured on the Mac: other smoothing of edges .0004, no shadows .001 to .003, a pose
 # two frames later .08 to .37.
 ALLOWED = .001
+# A final picture, made as small as the preview, against the preview. On the Mac the same moment differs by .004 to .043,
+# a pose two frames later mostly by .05 to .3.
+ALLOWED_SMALLER = .05
 
 
 def pixels(path):
@@ -37,6 +41,14 @@ def pixels(path):
 def difference(one, two):
     """The share of the pixels that look different. 1 if the sizes do not match."""
     return float((np.abs(one - two).max(2) > VISIBLE).mean()) if one.shape == two.shape else 1.0
+
+
+def shrink(picture, size):
+    """The picture at this (height, width), when it is 2, 3 or more times as large. Otherwise it stays as it is."""
+    times = picture.shape[0] // size[0]
+    if times < 2 or picture.shape[:2] != (size[0] * times, size[1] * times):
+        return picture
+    return picture.reshape(size[0], times, size[1], times, 3).mean((1, 3))
 
 
 def side_by_side(one, two, path):
@@ -96,13 +108,19 @@ def compare(job, made, other, result):
     if not files or {file.parts[0] for file in files} != set(folders.values()):
         yield False, "The pictures from the other computer belong to another job. Pack again."
         return
-    found = sorted(((difference(pixels(other / file), pixels(made / file)), file) for file in files if (made / file).exists()), reverse=True)
+
+    def pair(file):
+        theirs, ours = pixels(other / file), pixels(made / file)
+        return theirs, shrink(ours, theirs.shape[:2])
+
+    found = sorted(((difference(*pair(file)), file) for file in files if (made / file).exists()), reverse=True)
     for number, (_, file) in enumerate(found[:3], 1):
-        side_by_side(pixels(other / file), pixels(made / file), result / f"difference_{number}.png")
+        side_by_side(*pair(file), result / f"difference_{number}.png")
     worst, where = found[0]
-    yield worst <= ALLOWED and len(found) == len(files), (
+    allowed = ALLOWED if pixels(made / where).shape == pixels(other / where).shape else ALLOWED_SMALLER
+    yield worst <= allowed and len(found) == len(files), (
         f"Look: {len(found)} of {len(files)} pictures compared, {sum(share == 0 for share, _ in found)} without a visible difference. "
-        f"Largest difference: {worst:.2%} of {where.as_posix()} (allowed: {ALLOWED:.1%})")
+        f"Largest difference: {worst:.2%} of {where.as_posix()} (allowed: {allowed:.1%})")
 
 
 def main(job_dir, other, result):
@@ -114,6 +132,8 @@ def main(job_dir, other, result):
              f"Render: {time.time() - start:.0f} seconds (less if finished pictures were reused)"]
     checks = [(False, error)] if error else list(compare(job, job_dir / "out" / job["mode"], other, result))
     lines += [("OK      " if passed else "PROBLEM ") + sentence for passed, sentence in checks]
+    if not error and job["mode"] == "final":
+        shutil.copy(job_dir / "out" / "final" / "film.mp4", result)
     passed = all(passed for passed, _ in checks)
     lines.append("SAME JOB, SAME FILM" if passed else "NOT THE SAME YET")
     (result / "result.txt").write_text("\n".join(lines) + "\n", encoding="utf-8")

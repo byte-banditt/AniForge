@@ -113,6 +113,32 @@ def test_the_check_for_the_other_computer_finds_a_changed_picture(film, tmp_path
     assert code == 1 and "PROBLEM Look" in said and kick[18].name in said and (tmp_path / "result/difference_1.png").is_file(), said
 
 
+def test_a_film_is_checked_against_a_smaller_preview(film, tmp_path):
+    """As the final 1080p film is on the other computer."""
+    from PySide6.QtCore import Qt
+    from PySide6.QtGui import QImage
+    job, _, _ = film.render()
+    other = tmp_path / "other"
+
+    def put(picture, name):
+        (other / picture.parent.name).mkdir(parents=True, exist_ok=True)
+        assert QImage(str(picture)).scaled(320, 180, mode=Qt.TransformationMode.SmoothTransformation).save(str(other / picture.parent.name / name))
+
+    def check():
+        done = subprocess.run(command(BLENDER, HERE.parent / "tools/same_job.py", film.job_folder, other, tmp_path / "result"), capture_output=True, timeout=60)
+        return done.returncode, (tmp_path / "result/result.txt").read_text(encoding="utf-8")
+    for shot in job["shots"]:
+        for picture in film.frames(shot)[::18]:
+            put(picture, picture.name)
+    shutil.copy(film.job_folder / "out/preview/film.mp4", other)
+    code, said = check()
+    assert code == 0 and "5 of 5 pictures compared" in said and "(allowed: 5.0%)" in said, said
+    kick = film.frames(job["shots"][1])
+    put(kick[24], kick[18].name)
+    code, said = check()
+    assert code == 1 and "PROBLEM Look" in said and kick[18].name in said, said
+
+
 @pytest.mark.parametrize("fighters", ["made", "imported"])
 def test_every_blow_touches_and_every_camera_move_and_effect_works(fighters):
     done = subprocess.run(command(BLENDER, HERE / "probe_shots.py", fighters), capture_output=True, text=True, timeout=150)

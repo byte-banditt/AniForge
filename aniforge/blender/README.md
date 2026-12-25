@@ -93,3 +93,11 @@ These need a change in `shared/`, so they are only proposals:
 ```
 
 This packs the committed code, the job and some of the Mac's pictures. On Windows, `START.bat` renders the job and `tools/same_job.py` compares the result: number of pictures, length and size of the film, sound, and the look of 67 pictures. A picture passes when at most 0.1 % of it looks different. That limit was measured on the Mac only, so look at `result/difference_1.png` before you trust a PROBLEM that is just above it.
+
+The final film goes the same way:
+
+```bash
+.venv/bin/python tools/pack_windows.py local/first_cut/last-gate local/AniForge_Final.zip final
+```
+
+Its job is 1920×1080. Windows makes each picture as small as the Mac's preview before it compares them, so the Mac never draws the final film. Here at most 5 % of a picture may look different, because a shrunk picture has other edges. `result/film.mp4` is the final film.
