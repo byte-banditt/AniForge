@@ -1,0 +1,46 @@
+{
+  "fps": 24,
+  "moves": {
+    "idle": {},
+    "guard": {},
+    "walk": {},
+    "run": {},
+    "jump": {},
+    "dodge": {},
+    "block": {},
+    "punch_straight": {"frames": 24, "contact_frame": 11, "freeze_frames": 4, "reach_m": 0.6124},
+    "punch_hook": {},
+    "punch_uppercut": {},
+    "kick_high": {},
+    "kick_low": {},
+    "hit_head": {},
+    "hit_body": {},
+    "thrown_back": {},
+    "knockdown": {},
+    "get_up": {},
+    "power_up": {},
+    "final_blow": {}
+  },
+  "cameras": {
+    "fixed": "Locked medium shot",
+    "slow_push": "Slow push towards the speaker",
+    "low_angle": "Upward view from waist height",
+    "snap_zoom": "Rapid push on the accent",
+    "slow_pull": "Pull back from the speaker",
+    "drift": "Slight lateral drift",
+    "gentle_push": "Short easing push",
+    "low_side_track": "Low tracking view along the line of action",
+    "wide": "Courtyard establishing shot",
+    "close_up": "Face and shoulders",
+    "punch_three_quarter": "Three-quarter view of the striking arm"
+  },
+  "effects": {
+    "speed_lines": "Converge on contact",
+    "impact_frame": "One high-contrast frame",
+    "shake_strong": "Camera impulse",
+    "shock_ring": "Expanding contact ring",
+    "dust": "Ground burst",
+    "energy_glow": "Charged strike",
+    "rain": "Seeded rain"
+  }
+}
