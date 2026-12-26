@@ -33,6 +33,19 @@ def loud(sound, start, end):
     return np.sqrt((sound[round(start * RATE):round(end * RATE)] ** 2).mean())
 
 
+def test_mix_windows_cover_a_long_film_with_context_at_each_join():
+    job = film(*(shot(first=n * 72) for n in range(1200)))
+    cursor = 0
+    for start, stop, block in sounds.mix_windows(job):
+        assert start == cursor < stop
+        assert block["frames"] <= 32 * 24
+        assert block["shots"][0]["first_frame"] == 0
+        assert block["preroll"] >= min(start, 48)
+        assert block["preroll"] + stop - start + min(job["frames"] - stop, 24) <= block["frames"]
+        cursor = stop
+    assert cursor == 3600 * 24
+
+
 def test_a_hit_is_heard_on_its_frame_and_a_dodge_only_swings():
     hit, missed = shot(("a", "kick_high", .4, "b")), shot(("a", "kick_high", .4, "b"), ("b", "dodge", .6, None))
     (blow,), _ = fight(hit, REACTIONS)

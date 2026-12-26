@@ -169,6 +169,17 @@ def raw_shots(**changes):
     return {slot: raw_shot(slot, **changes.get(slot, {})) for slot in SLOTS}
 
 
+@pytest.mark.parametrize("limit", [None, 80])
+def test_silent_script_can_pass_one_minute(make, limit):
+    story = {**STORY, "lines": [], "conflict": "conversation"}
+    slots = ["opening", *[f"visual_{i}" for i in range(1, 19)], "visual_ending"]
+    shots = {slot: raw_shot(slot, seconds=4) for slot in slots}
+    api = make(story, shots)
+    script = director.write_script(api, "Tara waves. " * 20, limit, ["en-IN", "en-IN"], silent=True)
+    assert sum(s["seconds"] for s in script["shots"]) == 80
+    assert "at most Nones" not in str(api._sdk.sent)
+
+
 def test_script_is_built_by_the_app_from_small_answers(make):
     sarvam = make(STORY, HINDI, MARATHI, raw_shots())
     script = director.write_script(sarvam, "idea")

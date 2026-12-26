@@ -10,7 +10,7 @@ from pathlib import Path
 
 FPS = 24
 MIN_SHOT, MAX_SHOT = 1.0, 8.0
-DEFAULT_MAX_SECONDS = 60.0
+DEFAULT_MAX_SECONDS = None  # JSON null lets the story determine the running time.
 LANGUAGES = {
     "hi-IN": "Hindi", "mr-IN": "Marathi", "bn-IN": "Bengali", "gu-IN": "Gujarati", "kn-IN": "Kannada",
     "ml-IN": "Malayalam", "od-IN": "Odia", "pa-IN": "Punjabi", "ta-IN": "Tamil", "te-IN": "Telugu", "en-IN": "English",
@@ -200,7 +200,9 @@ def check_shots(shots, line_ids, characters, max_seconds=DEFAULT_MAX_SECONDS):
     for line in line_ids:
         if used.count(line) != 1:
             problems.append(f"Line {line} is used {used.count(line)} times. Every line must be used exactly once.")
-    if total > max_seconds + 1e-6:
+    if max_seconds is not None and (not is_number(max_seconds) or max_seconds <= 0):
+        problems.append("Choose a positive film length or leave it unlimited.")
+    elif max_seconds is not None and total > max_seconds + 1e-6:
         problems.append(f"The film is {total:g} seconds long. The limit is {max_seconds:g}.")
     return problems
 
@@ -370,7 +372,7 @@ def _object(**properties):
 
 
 def _list(items, low, high):
-    return {"type": "array", "items": items, "minItems": low, "maxItems": high}
+    return {"type": "array", "items": items, "minItems": low, **({"maxItems": high} if high is not None else {})}
 
 
 def _one_of(names):

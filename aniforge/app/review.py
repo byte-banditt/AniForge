@@ -1,4 +1,5 @@
 """Private director drafts, immutable approval evidence and local production."""
+import hashlib
 import json
 import shutil
 from contextlib import contextmanager
@@ -18,6 +19,11 @@ from .store import Store
 
 def read(path):
     return json.loads(path.read_text(encoding="utf-8"))
+
+
+def movie_digest(path):
+    with path.open("rb") as movie:
+        return hashlib.file_digest(movie, "sha256").hexdigest()
 
 
 def latest(db, series):
@@ -178,7 +184,7 @@ class Review:
     def verify_board(self):
         proof = self.data.get("board")
         if (not proof or proof["key"] != digest([self.data["plan"], self.data["past"]])
-                or digest(self.media(proof).read_bytes()) != proof["movie"]):
+                or movie_digest(self.media(proof)) != proof["movie"]):
             raise ValueError("Rebuild and review this storyboard and animatic.")
         job = read(self.media(proof).with_suffix(".json"))
         if (job["frames"] != proof["frames"] or proof["shots"] != [s["id"]+"-"+s["key"][:10] for s in job["shots"]]
@@ -233,7 +239,7 @@ class Review:
                 raise ValueError("The approved cut changed during rendering.")
             out = folder / "out" / mode
             movie = out / "film.mp4"
-            proof = dict(key=key, manifest=digest(job), movie=digest(movie.read_bytes()), frames=job["frames"],
+            proof = dict(key=key, manifest=digest(job), movie=movie_digest(movie), frames=job["frames"],
                          shots=[s["id"]+"-"+s["key"][:10] for s in job["shots"]])
             if not final:
                 proof["panels"] = self.panels(job)

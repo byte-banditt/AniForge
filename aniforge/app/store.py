@@ -1,6 +1,5 @@
 """The open project: changes, undo and saving. No window code in here."""
 
-import copy
 import json
 import math
 import re
@@ -53,7 +52,7 @@ PROJECT = {
     "series?": lambda value: _text(value) and bool(re.fullmatch("[0-9a-f]{32}", value)),
     "episode?": lambda value: type(value) is int and value > 0,
     "revision?": lambda value: type(value) is int and value >= 0,
-    "title": _text, "seed": lambda value: type(value) is int, "max_seconds": _number, "idea": _text, "style?": _text, "setting?": lambda s: not formats.check_setting(s),
+    "title": _text, "seed": lambda value: type(value) is int, "max_seconds": (is_number,), "idea": _text, "style?": _text, "setting?": lambda s: not formats.check_setting(s),
     "characters": [{"id": is_id, "name": _text, "language": _text, "description?": _text, "voices?": {}, "voice_brief?": _text,
                     "cast?": _CAST, "casts?": lambda d: isinstance(d, dict) and all(_wrong(v, _CAST) is None for v in d.values()),
                     "audition?": {"file": _file, "cast": _CAST, "brief": _text},
@@ -192,11 +191,18 @@ class Store:
 
     # --- changes ---
 
-    def change_shot(self, shot_id, **values):
+    def apply_shots(self, shots):
         """A film that the user makes longer by hand may be longer than the script was allowed to be."""
+        limit = self.project["max_seconds"]
+        if limit is not None:
+            limit = max(limit, round(sum(s["seconds"] for s in shots), 4))
+        return self.apply({**self.project, "shots": shots, "max_seconds": limit})
+
+    def change_shot(self, shot_id, **values):
         shots = [{**s, **values} if s["id"] == shot_id else s for s in self.project["shots"]]
-        total = round(sum(s["seconds"] for s in shots), 4)
-        return self.apply({**self.project, "shots": shots, "max_seconds": max(self.project["max_seconds"], total) if "seconds" in values else self.project["max_seconds"]})
+        if "seconds" in values:
+            return self.apply_shots(shots)
+        return self.apply({**self.project, "shots": shots})
 
     def change_character(self, character_id, **values):
         people = [{**c, **values} if c["id"] == character_id else c for c in self.project["characters"]]
@@ -248,12 +254,7 @@ class Store:
     def lengthen_shot(self, shot_id, needed):
         """Long enough for the speech and a short breath after it."""
         seconds = min(formats.MAX_SHOT, math.ceil((needed + 0.25) * FPS) / FPS)
-        extra = seconds - self.shot(shot_id)["seconds"]
-        total = sum(s["seconds"] for s in self.project["shots"]) + extra
-        project = copy.deepcopy(self.project)
-        next(s for s in project["shots"] if s["id"] == shot_id)["seconds"] = round(seconds, 4)
-        project["max_seconds"] = max(project["max_seconds"], round(total, 4))
-        return self.apply(project)
+        return self.change_shot(shot_id, seconds=round(seconds, 4))
 
     # --- rendering ---
 

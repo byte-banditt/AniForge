@@ -254,8 +254,8 @@ def plan(data, library=None):
     if re.search(r"\brain", prompt, re.I):
         for shot in shots:
             shot["local"]["weather"] = "rain"
-    if sum(s["frames"] for s in shots) > (data["limit"] or 60) * 24:
-        raise ValueError(f"The beats exceed {data['limit'] or 60} seconds. Split before {shots[len(shots)//2]['beat']!r} or use automatic timing.")
+    if data["limit"] is not None and sum(s["frames"] for s in shots) > data["limit"] * formats.FPS:
+        raise ValueError(f"The beats exceed {data['limit']} seconds. Split before {shots[len(shots)//2]['beat']!r} or choose unlimited timing.")
     return dict(story=prompt, title=beats[0][:65], choices=choices, assumptions={k: v for k, v in DEFAULTS.items() if k not in chosen},
                 style=style, cast=cast, places=places, events=events, shots=shots, limit=data["limit"])
 
@@ -328,10 +328,11 @@ def compile_cut(plan, past=()):
     project = dict(formats.new_project(plan["title"]), style=plan["style"], characters=deepcopy(plan["cast"]))
     if not all((c.get("source") or {}).get("type") in ("maker", "build") for c in project["characters"]):
         raise ValueError("Local director supports built rigs. Use Characters for imported models.")
-    if not 1 <= len(project["characters"]) <= 16 or not 1 <= len(plan["shots"]) <= 60:
-        raise ValueError("Use up to 16 actors and 60 shots. Split the film at a scene change.")
-    if plan["limit"] is not None and (not formats.is_number(plan["limit"]) or not 0 < plan["limit"] <= 60):
-        raise ValueError("Split longer films into cuts up to 60 seconds.")
+    if not 1 <= len(project["characters"]) <= 16 or not plan["shots"]:
+        raise ValueError("Use 1 to 16 actors and at least one shot.")
+    if plan["limit"] is not None and (not formats.is_number(plan["limit"]) or plan["limit"] <= 0):
+        raise ValueError("Choose a positive film length or leave it unlimited.")
+    project["max_seconds"] = plan["limit"]
     for person in project["characters"]:
         if person["source"]["type"]=="maker":
             person["source"]["parts"] = {**default_parts(), **person["source"]["parts"]}
@@ -378,7 +379,7 @@ def compile_cut(plan, past=()):
         version = 4 if shot["performance"] == "catch" else 3 if state["kind"] in ("canal","ridge") else 2
         directions[shot["id"]] = dict(controls, prop=shot.get("prop"), world=state, wardrobe=wardrobe, version=version)
     total = sum(s["frames"] for s in plan["shots"])
-    if total > 24 * (plan["limit"] or 60):
+    if plan["limit"] is not None and total > formats.FPS * plan["limit"]:
         raise ValueError(f"{total} frames exceed the limit. Split before {plan['shots'][len(plan['shots'])//2]['id']} or revise timing.")
     problems = formats.check_project(project)
     if problems:

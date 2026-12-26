@@ -9,7 +9,7 @@ import bpy
 import numpy as np
 
 from look import no_notes, render_path
-from sounds import RATE, mix_down
+from sounds import RATE, mix_down, mix_windows
 
 CATALOGUE = Path(__file__).resolve().parent.parent / "shared" / "catalogue.json"
 
@@ -41,7 +41,7 @@ def speech(shot, fps):
     return shot["first_frame"] + round(shot["line_start"] * fps)
 
 
-def mix(job, folder, target):
+def mix(job, folder, reactions):
     """Voices, rain and hits in one sound file. With a strip for each voice Blender needs five times as long to join the film."""
     spoken, total = [], np.zeros(round(job["frames"] / job["fps"] * RATE))
     for shot in job["shots"]:
@@ -53,13 +53,41 @@ def mix(job, folder, target):
                 raise ValueError(f"{shot['id']}: the recorded line does not fit. Choose a shorter take or extend the shot.")
             total[start:start + len(voice)] += voice
             spoken.append((start, start + len(voice)))
+    return mix_down(job, total, spoken, reactions)
+
+
+def write_sound(job, folder, target, strips):
+    """Bound working memory and roll over WAV files before the RIFF size limit."""
     moves = json.loads(CATALOGUE.read_text(encoding="utf-8"))["moves"]
-    total = mix_down(job, total, spoken, {name: move.get("reaction") for name, move in moves.items()})
-    with wave.open(str(target), "wb") as file:
-        file.setnchannels(2)
-        file.setsampwidth(2)
-        file.setframerate(RATE)
-        file.writeframes((total * 32767).astype("<i2").tobytes())
+    reactions = {name: move.get("reaction") for name, move in moves.items()}
+    files, tail, stream = [], None, None
+    fade = RATE // 20
+    blend = np.linspace(0, 1, fade)[:, None]
+    try:
+        for start, stop, block in mix_windows(job):
+            offset = block["preroll"] * RATE // job["fps"]
+            count = (stop - start) * RATE // job["fps"]
+            samples = mix(block, folder, reactions)
+            audio = samples[offset:offset + count]
+            if tail is not None:
+                audio[:fade] = tail * (1 - blend) + audio[:fade] * blend
+            tail = samples[offset + count:offset + count + fade].copy()
+            if stream is None or stream.tell() + count >= (2**32 - 44) // 4:
+                if stream is not None:
+                    stream.close()
+                path = target.with_name(f"part-{start}.wav")
+                files.append((path, start))
+                stream = wave.open(str(path), "wb")
+                stream.setnchannels(2)
+                stream.setsampwidth(2)
+                stream.setframerate(RATE)
+            stream.writeframesraw((audio * 32767).astype("<i2").tobytes())
+    finally:
+        if stream is not None:
+            stream.close()
+    for path, start in files:
+        strips.new_sound("sound", str(path), 2, start + 1)
+    return files
 
 
 def make_film(job, folder, frames, target):
@@ -92,9 +120,7 @@ def make_film(job, folder, frames, target):
         if shot["caption"] and end > spoken:
             words = strips.new_image(f"{shot['id']} caption", str(drawn[shot["id"]]), 3, spoken, fit_method="ORIGINAL")
             words.blend_type, words.frame_final_duration = "ALPHA_OVER", end - spoken
-    sound = target.with_name("part.wav")
-    mix(job, folder, sound)
-    strips.new_sound("sound", str(sound), 2, 1)
+    sounds = write_sound(job, folder, target, strips)
     video = scene.render.ffmpeg
     scene.render.image_settings.media_type, scene.render.image_settings.file_format = "VIDEO", "FFMPEG"
     video.format, video.codec, video.constant_rate_factor, video.gopsize = "MPEG4", "H264", "HIGH", 24
@@ -114,4 +140,5 @@ def make_film(job, folder, frames, target):
         finally:
             bpy.data.scenes.remove(probe)
     part.replace(target)
-    sound.unlink()
+    for sound, _ in sounds:
+        sound.unlink()

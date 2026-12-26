@@ -92,17 +92,19 @@ class IdeaPage(Page):
         column.addLayout(self.cast_rows)
         self.recall = button("Recall series actor", self.recall_actor)
         column.addWidget(row(button("Add role", lambda: self.add_role("hi-IN")), self.recall))
-        self.automatic = QCheckBox("Time the director cut from story beats")
+        self.automatic = QCheckBox("Unlimited length · time the film from the story")
         self.automatic.setChecked(True)
         self.manual = QCheckBox("If rig checks fail, consult the public Blender Manual using a fixed technical URL")
         self.manual.setToolTip("No story, project or design is sent.")
         self.direct = button("Direct locally", self.open_director)
         self.resume = button("Resume review", lambda: self.open_director(True))
         column.addWidget(label("Director · offline", "heading"))
-        column.addWidget(row(self.direct, self.resume, self.automatic))
+        column.addWidget(row(self.direct, self.resume))
         column.addWidget(self.manual)
         self.length = QSpinBox()
-        self.length.setRange(15, 60)
+        self.length.setRange(1, 2_147_483_647)
+        self.length.setDisabled(self.automatic.isChecked())
+        self.automatic.toggled.connect(self.length.setDisabled)
         self.length.setValue(30)
         self.length.setSuffix(" seconds")
         self.style = PictureChoice([(name, style["label"], ART / f"{name}.jpg") for name, style in CATALOGUE["styles"].items()])
@@ -113,6 +115,7 @@ class IdeaPage(Page):
         self.auto_style = QCheckBox("Choose the base look from my idea")
         self.auto_style.setToolTip("Describe the palette, lighting, outlines and movement in your idea. Click a look to lock it.")
         column.addWidget(self.auto_style)
+        column.addWidget(self.automatic)
         fields = QHBoxLayout()
         fields.setSpacing(16)
         for text, field in (("Film length, at most", self.length),):
@@ -309,7 +312,7 @@ class IdeaPage(Page):
         languages = [box.currentData() for _, box, _ in self.cast_inputs]
         original = self.app.store.project
         track = self.track_events.isChecked()
-        seconds = float(self.length.value())
+        seconds = None if self.automatic.isChecked() else self.length.value()
 
         chosen_style = None if self.auto_style.isChecked() else self.style.value()
         brief = idea if not chosen_style else f"{idea}\nRequired visual style: {chosen_style}."
@@ -379,6 +382,9 @@ class IdeaPage(Page):
         if self.location_store is not self.app.store:
             self.location.show_text("")
             self.location_store = self.app.store
+            limit = self.app.store.project["max_seconds"]
+            self.automatic.setChecked(limit is None)
+            self.length.setValue(30 if limit is None else max(1, min(self.length.maximum(), round(limit))))
             self.auto_style.setChecked(True)
             self.manual.setChecked(False)
             self.keep_builds.setChecked(True)

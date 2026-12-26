@@ -708,6 +708,23 @@ def test_afterglow_opens_as_an_editable_offline_copy(window):
     assert not window.failures
 
 
+def test_unlimited_idea_and_explicit_long_duration(qt, window):
+    window.new_project()
+    window.show_page("Idea")
+    page = window.pages["Idea"]
+    assert page.automatic.isChecked() and not page.length.isEnabled()
+    page.text.show_text("Rin turns. " * 65 + "Rin smiles.")
+    review = page.begin_direction("OFFLINE TEST FIXTURE")
+    assert review.data["interview"]["limit"] is None
+    review.save_interview(dict(review.data["interview"], delegated=True))
+    assert len(review.prepare()["shots"]) == 66
+    page.automatic.setChecked(False)
+    assert page.length.isEnabled()
+    page.length.setValue(300)
+    assert page.begin_direction("OFFLINE TEST FIXTURE").data["interview"]["limit"] == 300
+    assert Store(window.store.folder).project["max_seconds"] is None
+
+
 def test_local_director_keeps_idea_choices_without_services(qt, window, monkeypatch):
     from aniforge.app.review_dialog import DirectorDialog
     from aniforge.app.review import Review

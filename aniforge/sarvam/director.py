@@ -189,15 +189,24 @@ def frame_gesture(shot):
         shot["camera"] = "pull_back_slow"
 
 
-def write_script(sarvam, idea, max_seconds=30.0, languages=("hi-IN", "mr-IN"), silent=False, roles=None, episode=None):
+def write_script(sarvam, idea, max_seconds=None, languages=("hi-IN", "mr-IN"), silent=False, roles=None, episode=None):
     """Story in English, then the words in one language at a time, then the shots.
 
     Asked for everything at once, 105B mixed up Hindi and Marathi and reused lines.
     """
     studio = getattr(sarvam, "studio", False)
     roles = roles or {}
-    most = 0 if silent else max(2, round(max_seconds / 6))
-    fewest = 0 if silent else max(1, most - 1)
+    if max_seconds is not None and (not formats.is_number(max_seconds) or max_seconds <= 0):
+        raise ValueError("Choose a positive film length or leave it unlimited.")
+    beats = sum(bool(s.strip()) for s in re.split(r"[.!?।\n]+", idea))
+    if silent:
+        fewest = most = 0
+    elif max_seconds is None:
+        fewest, most = 1, None
+    else:
+        most = max(2, round(max_seconds / 6))
+        fewest = max(1, most - 1)
+    line_count = "as many lines as the story needs" if most is None else f"{fewest} to {most} lines"
 
     def build_story(answer):
         characters, lines = [], []
@@ -232,9 +241,10 @@ def write_script(sarvam, idea, max_seconds=30.0, languages=("hi-IN", "mr-IN"), s
                   "including nonhuman actors. Ignore human design rules for them. " + json.dumps(designs, ensure_ascii=False))
     if silent:
         rules += "\nThis is a silent film. Use no speech. Convey the story in physical beats. Return lines=[]."
+    story_tokens = max(2600, 1600 + len(languages) * 230, (most if most is not None else beats) * 100)
     story = _ask(sarvam, "story", formats.story_schema(len(languages), fewest, most, studio), [
         {"role": "system", "content": rules},
-        {"role": "user", "content": f"Write {len(languages)} character(s) and {fewest} to {most} lines.\nThe idea:\n{idea}"}], build_story, max(2600, 1600 + len(languages) * 230))
+        {"role": "user", "content": f"Write {len(languages)} character(s) and {line_count}.\nThe idea:\n{idea}"}], build_story, story_tokens)
     characters, lines = story["characters"], story["lines"]
     if studio:
         story["setting"] = redesign_location(sarvam, f"{idea}\nArt direction: {story['style']}. Story: {story['story']}")
@@ -256,9 +266,10 @@ def write_script(sarvam, idea, max_seconds=30.0, languages=("hi-IN", "mr-IN"), s
     people, ids = [c["id"] for c in characters], [line["id"] for line in lines]
 
     fighting = story["fight"] and len(people) > 1
-    slots = _places(ids, fights=fighting, long=max_seconds >= 40)
+    slots = _places(ids, fights=fighting, long=len(ids) >= 7 if max_seconds is None else max_seconds >= 40)
     if silent:
-        count = min(10, max(3, round(max_seconds / 4)))
+        # A generous time budget must not allocate millions of empty slots for a short prompt.
+        count = max(3, beats if max_seconds is None else min(round(max_seconds / 4), max(10, beats)))
         slots = ["opening", *[f"visual_{i}" for i in range(1, count - 1)], "visual_ending"]
         if fighting:
             slots[1], slots[-1] = "fight_1", "final_fight"
@@ -294,11 +305,14 @@ def write_script(sarvam, idea, max_seconds=30.0, languages=("hi-IN", "mr-IN"), s
             before = shots[-2]["camera"] if number > 1 else None
             if "fight" in slot and (shots[-1]["camera"] not in FIGHT_CAMERAS or shots[-1]["camera"] == before):
                 shots[-1]["camera"] = next(camera for camera in FIGHT_CAMERAS if camera != before)
-        shots = _fit(shots, max_seconds)
+        if max_seconds is not None:
+            shots = _fit(shots, max_seconds)
         return {**script, "shots": shots}, problems + formats.check_shots(shots, ids, people, max_seconds)
 
     listing = "\n".join(f"{slot}: {by_id[slot]['who']} says, {by_id[slot]['direction']}: {by_id[slot]['meaning']}" if slot in by_id else slot for slot in slots)
-    if studio or silent:
+    if max_seconds is None:
+        listing += "\nTime each shot for its story beat. Start visual gestures at 0."
+    elif studio or silent:
         listing += f"\nTotal duration at most {max_seconds}s. Start visual gestures at 0. Use about {min(6, max_seconds / len(slots)):.1f}s per silent shot."
     try:
         return _ask(sarvam, "shots", formats.shots_schema(people, slots), [

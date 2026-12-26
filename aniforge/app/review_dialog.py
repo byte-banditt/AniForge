@@ -77,11 +77,21 @@ class DirectorDialog(QDialog):
     def open_file(self,path):
         QDesktopServices.openUrl(QUrl.fromLocalFile(str(path)))
 
+    def story_view(self, text):
+        if len(text) <= 220 and text.count("\n") < 3:
+            return label(text)
+        view = QPlainTextEdit()
+        view.setAccessibleName("Story")
+        view.setReadOnly(True)
+        view.setPlainText(text)
+        view.setMaximumHeight(100)
+        return view
+
     def interview(self, content):
         current = self.review.data["interview"]
         key = question(current)
         self.heading.setText("Director interview")
-        content.addWidget(label(current["prompt"]))
+        content.addWidget(self.story_view(current["prompt"]))
         content.addWidget(label("  ·  ".join(f"{k} → {v or 'delegated'}" for k,v in
                                             {**current["inferred"], **current["answers"]}.items()),"soft"))
         if current["answers"] or current["inferred"]:
@@ -143,7 +153,7 @@ class DirectorDialog(QDialog):
         plan = data["plan"]
         seconds = sum(s["frames"] for s in plan["shots"])/24
         self.heading.setText(f"1  Production plan   ·   {seconds:.2f} s   ·   {plan['style']}")
-        content.addWidget(label(plan["story"]))
+        content.addWidget(self.story_view(plan["story"]))
         content.addWidget(label("Cast   " + "   /   ".join(f"{c['name']} ({c['language']})" for c in plan["cast"])))
         content.addWidget(label("Sets   " + "   /   ".join(p["set"]["name"] for p in plan["places"].values())))
         issues = design_review(plan["cast"])
@@ -233,14 +243,26 @@ class DirectorDialog(QDialog):
         plan,proof = view["plan"], view["board"]
         self.heading.setText(f"2  Board and animatic   ·   {proof['frames']} frames   ·   {proof['frames']/24:.3f} s   ·   24 fps")
         if pending:
-            self.info.setText(f"Before {data['board']['frames']} frames → after {proof['frames']}. Check cuts and continuity around " + ", ".join(pending["affected"]))
+            affected = pending["affected"]
+            summary = ", ".join(affected) if len(affected) <= 8 else f"{len(affected)} shots · see Check continuity"
+            self.info.setText(f"Before {data['board']['frames']} frames → after {proof['frames']}. Affected: {summary}")
         def compare():
             old = continuity_notes(data["plan"], data["past"])
             new = continuity_notes(plan, data["past"])
             text = "\n".join(old)
             if pending:
-                text += "\n\nProposed cut\n" + "\n".join(new)
-            QMessageBox.information(self,"Timing and continuity",text)
+                text = "Affected shots: " + ", ".join(affected) + "\n\n" + text + "\n\nProposed cut\n" + "\n".join(new)
+            dialog = QDialog(self)
+            dialog.setWindowTitle("Timing and continuity")
+            dialog.resize(820, 480)
+            layout = QVBoxLayout(dialog)
+            notes = QPlainTextEdit()
+            notes.setAccessibleName("Timing and continuity")
+            notes.setReadOnly(True)
+            notes.setPlainText(text)
+            layout.addWidget(notes)
+            layout.addWidget(self.action("Close", dialog.accept))
+            dialog.exec()
 
         split = QHBoxLayout()
         content.addLayout(split,1)

@@ -328,8 +328,7 @@ class ShotsPage(Page):
         new = {**full_shot({}), "id": f"shot_{number:02}", "seconds": 2.0, "camera": "wide_two"}
         at = next((n + 1 for n, s in enumerate(project["shots"]) if s["id"] == self.selected), len(project["shots"]))
         self.selected = new["id"]
-        total = sum(s["seconds"] for s in project["shots"]) + new["seconds"]
-        self.after(self.app.store.apply({**project, "shots": [*project["shots"][:at], new, *project["shots"][at:]], "max_seconds": max(project["max_seconds"], total)}))
+        self.after(self.app.store.apply_shots([*project["shots"][:at], new, *project["shots"][at:]]))
 
     def delete_shot(self):
         project = self.app.store.project

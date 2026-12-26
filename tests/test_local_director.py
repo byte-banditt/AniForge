@@ -333,3 +333,34 @@ def test_prompt_damage_is_proposed_and_repair_uses_episode_time(tmp_path):
     assert repair["events"] == [dict(place=place, time=3, change={"damage": False})]
     assert sequel.data["past"][0]["change"]["damage"]
     assert not compile_cut(repair, sequel.data["past"])[1]["s01"]["world"]["damage"]
+
+
+def test_unlimited_cut_survives_reopen_and_retiming(tmp_path, monkeypatch):
+    monkeypatch.setattr("aniforge.app.review.draw_captions", lambda *a: None)
+    review = start(tmp_path, "Rin walks on the bridge. " * 100 + "Rin smiles.")
+    p = review.prepare()
+    frames = sum(s["frames"] for s in p["shots"])
+    assert len(p["shots"]) == 101 and frames > 60 * 24
+    review.approve_plan()
+    review.render(Offline())
+    review.approve_cut()
+    review = reopen(review)
+    review.render(Offline(), True)
+    assert review.data["last_final"]["frames"] == frames == review.data["board"]["frames"]
+    job = read(review.root / "job/job.json")
+    assert job["shots"][-1]["first_frame"] + job["shots"][-1]["frames"] == frames
+    assert read(review.root / "source/project.json")["max_seconds"] is None
+    store = Store(review.root / "source")
+    store.change_shot("s01", seconds=7)
+    store.lengthen_shot("s02", 4)
+    assert Store(store.folder).project["max_seconds"] is None
+    assert not store.problems()
+    p["limit"] = 300
+    project, _ = compile_cut(p)
+    assert project["max_seconds"] == 300
+    p["limit"] = 90
+    with pytest.raises(ValueError, match="Split"):
+        compile_cut(p)
+    for limit in (-1, 0, True, float("inf"), "unlimited"):
+        with pytest.raises(ValueError, match="positive"):
+            compile_cut(dict(p, limit=limit))

@@ -132,6 +132,26 @@ def _limit(sound):
     return sound * np.interp(np.arange(len(sound)), (np.arange(blocks) + .5) * size, gain)[:, None]
 
 
+def mix_windows(job):
+    """Mix whole shots in batches. Keep two seconds of decay and one shot of lookahead."""
+    shots = job["shots"]
+    begin = 0
+    while begin < len(shots):
+        start = shots[begin]["first_frame"]
+        end = begin + 1
+        while end < len(shots) and shots[end]["first_frame"] - start < 16 * FPS:
+            end += 1
+        stop = shots[end]["first_frame"] if end < len(shots) else job["frames"]
+        left = begin
+        while left and start - shots[left]["first_frame"] < 2 * FPS:
+            left -= 1
+        origin = shots[left]["first_frame"]
+        window = [dict(s, first_frame=s["first_frame"] - origin) for s in shots[left:end + 1]]
+        yield start, stop, dict(job, shots=window, frames=window[-1]["first_frame"] + window[-1]["frames"],
+                                preroll=start - origin)
+        begin = end
+
+
 def mix_down(job, voices, spoken, reactions):
     """voices: one track as long as the film. spoken: (first, last) sample of each line. Returns left and right, from -1 to 1."""
     middle = voices * VOICE + fight_track(job, reactions, len(voices))
