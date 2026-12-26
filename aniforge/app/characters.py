@@ -56,11 +56,12 @@ class Card(Panel):
         who, speech = form(), form()
         who.addRow("Name", self.name)
         self.dub = button("Translate lines · uses credits", self.translate)
-        speech.addRow("Language", row(self.language, self.dub, stretch=self.language))
+        speech.addRow("Language", self.language)
+        speech.addRow("", self.dub)  # beside the language it is too wide for the smallest window
         speech.addRow("Voice direction", row(self.voice, self.try_voice, stretch=self.voice))
         speech.addRow("", self.casting)
         self.audition = button("Suggest replacement · uses credits", self.sample)
-        self.review_voice = row(button("Play sample", self.play_sample), button("Approve", lambda: self.decide(True)),
+        self.review_voice = row(button("Play", self.play_sample), button("Approve", lambda: self.decide(True)),
                                 button("Reject", lambda: self.decide(False)))
         speech.addRow("", self.audition)
         speech.addRow("", self.review_voice)

@@ -199,8 +199,10 @@ from pathlib import Path
 folder = Path(sys.argv[-1]); job = json.loads((folder / "job.json").read_text(encoding="utf-8"))
 print("noise from Blender")
 for shot in job["shots"]:
+    place = folder / "out" / job["mode"] / f"{shot['id']}-{shot['key'][:10]}"
+    place.mkdir(parents=True); (place / "done.json").write_text("{}")
     print("ANIFORGE " + json.dumps({"event": "shot_done", "shot": shot["id"], "reused": False}), flush=True)
-(folder / "out" / job["mode"]).mkdir(parents=True); (folder / "out" / job["mode"] / "film.mp4").write_bytes(b"x")
+(folder / "out" / job["mode"] / "film.mp4").write_bytes(b"x")
 """)
     fake.write_text(f'#!/bin/sh\nexec "{sys.executable}" "{tmp_path}/fake.py" "$@"\n')
     fake.chmod(fake.stat().st_mode | stat.S_IXUSR)
@@ -248,10 +250,12 @@ def test_the_real_renderer_from_the_real_window(qt, window, monkeypatch):
     assert opened and index["resolution"] == [1920, 1080] and index["shot_05"]["text"] == "तो देखिए, मैंने क्या सीखा!"
 
 
-def test_only_languages_with_a_voice_are_offered(qt, window):
+def test_only_languages_with_a_voice_are_offered(qt, window, monkeypatch):
     """An English character was offered, but had no voice, so the film could not be finished."""
+    monkeypatch.setitem(window.voice_model().voices, "ml-IN", [])  # which languages have voices depends on the version of sarvamai
+    window.refresh()
     offered = dict(window.languages())
-    assert "en-IN" in offered and "ml-IN" in offered and "od-IN" in offered
+    assert "en-IN" in offered and "ml-IN" not in offered
     idea = window.pages["Idea"]
     for box in (idea.first, idea.second):
         assert {box.itemData(n) for n in range(box.count())} - {""} == set(offered)
@@ -448,6 +452,9 @@ def test_nothing_is_cut_off_in_the_smallest_window(qt, window):
     window.resize(window.minimumSize())
     for name, page in window.pages.items():
         window.show_page(name)
+        if name == "Characters":
+            for card in page.cards.values():
+                card.review_voice.show()  # the widest state: a voice sample waits for a decision
         for row in range(page.list.count() if name == "Shots" else 1):
             if name == "Shots":
                 page.list.setCurrentRow(row)
