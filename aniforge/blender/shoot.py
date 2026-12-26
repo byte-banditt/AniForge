@@ -98,6 +98,7 @@ class Studio:
         scene.render.resolution_x, scene.render.resolution_y = job["resolution"]
         art = (job.get("setting") or {}).get("art")
         use_style(job.get("style", "cel"), scene, art)
+        STYLE["directed"] = bool(job.get("shots") and job["shots"][0].get("direction_notes"))
         self.hold = art["hold"] if art else 1 if STYLE["name"] == "jewel" else 2
         scene.render.resolution_percentage, scene.render.fps = 100, job["fps"]
         scene.render.image_settings.file_format, scene.render.image_settings.color_mode = "PNG", "RGB"
@@ -196,6 +197,7 @@ class Shot:
         self.where = bpy.data.collections.new(shot["id"])
         studio.scene.collection.children.link(self.where)
         fight = any(action["move"] in ATTACKS for action in shot["actions"])
+        self.performance = None
         self.actors = {}
         for number, (name, who) in enumerate(studio.people.items()):
             who.restart()
@@ -394,6 +396,8 @@ class Shot:
                 remaining = MOVES[move]["seconds"] - elapsed
                 face["open_hand"] = min(1, elapsed * 5, 1 if MOVES[move]["loop"] else max(0, remaining * 5))
             self._direct(name, actor, pose, face, held)
+            if self.performance:
+                self.performance.act(name, pose, face, t)
             actor.stand(body, pose)
             strong = self.glow[0] is actor and "energy_glow" in self.effects.names and t >= self.glow[1]
             wind = .35
@@ -402,6 +406,8 @@ class Shot:
             actor.person.show(face, held, 1.1 if strong else wind)
         at, target, fov = self.look(t)
         roll = 0.
+        if self.performance:
+            at, target, fov, roll = self.performance.frame_camera(t, at, target, fov)
         if STYLE["name"] == "impact" and self.hits and self.shot["camera"] == "low_side_track":
             # Anticipate the nearest hit, hold through contact, ease back on recovery.
             moment, hit = min(self.hits, key=lambda item: abs(item[0] - t))

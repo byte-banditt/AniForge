@@ -706,3 +706,30 @@ def test_afterglow_opens_as_an_editable_offline_copy(window):
     assert [s["look"] for s in job["shots"]] == ["waterlight", "nocturne", "impact", "jewel"]
     assert job["frames"] == 144 and job["resolution"] == [1920, 1080]
     assert not window.failures
+
+
+def test_local_director_keeps_idea_choices_without_services(qt, window, monkeypatch):
+    from aniforge.app.review_dialog import DirectorDialog
+    from aniforge.app.review import Review
+    window.new_project()
+    window.show_page("Idea")
+    monkeypatch.setattr(window, "sarvam", lambda: pytest.fail("Local interview made a service call"))
+    page = window.pages["Idea"]
+    page.text.show_text("Mira meets her brother on a rainy bridge.")
+    page.style.choose("waterlight")
+    page.auto_style.setChecked(False)
+    page.automatic.setChecked(False)
+    page.length.setValue(20)
+    review = page.begin_direction("OFFLINE TEST FIXTURE")
+    assert review.data["interview"]["style"] == "waterlight"
+    dlg = DirectorDialog(window,review)
+    dlg.reply("feeling","Suspicion")
+    dlg.reject()
+    reopened = Review(window.home,window.store)
+    assert reopened.data["interview"]["answers"]["feeling"] == "Suspicion"
+    dlg = DirectorDialog(window,reopened)
+    dlg.reply(None,"")
+    assert reopened.data["plan"]["limit"] == 20
+    assert all(s["look"] == "waterlight" for s in reopened.data["plan"]["shots"])
+    assert not window.store.project["shots"]
+    dlg.reject()

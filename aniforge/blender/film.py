@@ -76,6 +76,8 @@ def make_film(job, folder, frames, target):
         first, length = shot["first_frame"] + 1, shot["frames"]
         picture = strips.new_image(shot["id"], str(frames[shot["id"]] / "0001.png"), 1, first, fit_method="ORIGINAL")
         for number in range(2, length + 1):
+            if shot.get("board"):
+                number = 1 if number <= length // 3 else length // 2 + 1 if number <= 2 * length // 3 else length
             picture.elements.append(f"{number:04d}.png")
         spoken = speech(shot, job["fps"]) + 1
         end = first + length
@@ -102,5 +104,14 @@ def make_film(job, folder, frames, target):
     scene.render.filepath = render_path(part)
     bpy.ops.render.render(animation=True, scene=scene.name)
     bpy.data.scenes.remove(scene)
+    if any("direction_notes" in shot for shot in job["shots"]):
+        probe = bpy.data.scenes.new("Playback check")
+        try:
+            movie = probe.sequence_editor_create().strips.new_movie("Check", str(part), 1, 1)
+            if (movie.frame_duration != job["frames"] or abs(movie.fps - job["fps"]) > .001
+                    or [movie.elements[0].orig_width,movie.elements[0].orig_height] != job["resolution"]):
+                raise ValueError("Encoded film differs from the reviewed cut.")
+        finally:
+            bpy.data.scenes.remove(probe)
     part.replace(target)
     sound.unlink()

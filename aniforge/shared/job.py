@@ -106,7 +106,7 @@ def preview_detail(count, memory):
     return "full"
 
 
-def build_job(project_dir, job_dir, mode="preview", shots=None, *, memory=None):
+def build_job(project_dir, job_dir, mode="preview", shots=None, *, memory=None, directions=None, board=False):
     project_dir, job_dir = Path(project_dir), Path(job_dir)
     project = load_project(project_dir)
     problems = check_project(project)
@@ -127,7 +127,10 @@ def build_job(project_dir, job_dir, mode="preview", shots=None, *, memory=None):
     if mode in ("preview", "still"):
         memory = 4096 if memory is None else memory
         detail = {s["id"]: preview_detail(len(visible_ids(s, project["characters"])), memory) for s in project["shots"]}
-        if mode == "preview" and any(detail[i] == "storyboard" for i in wanted):
+        if board:
+            # A timed board needs a movie even at the lowest preview budget.
+            detail = {key: "light" if value == "storyboard" else value for key, value in detail.items()}
+        elif mode == "preview" and any(detail[i] == "storyboard" for i in wanted):
             mode = "still"
     # Inputs are rebuilt each time. Only out/ holds finished work, and it is kept.
     for kind in ("audio", "mouth", "characters"):
@@ -156,6 +159,9 @@ def build_job(project_dir, job_dir, mode="preview", shots=None, *, memory=None):
                  "direction": line["direction"] if line else None,
                  # Each shot has its own seed, so changing one never moves the rain in another.
                  "seed": int(digest([project["seed"], shot["id"]])[:8], 16)}
+        if directions is not None:
+            entry["direction_notes"] = directions[shot["id"]]
+            entry["board"] = board
         patches = {c["id"]: c["eye_patch"] for c in visible if "eye_patch" in c}
         if patches:
             entry["eye_patches"] = patches
@@ -193,7 +199,7 @@ def build_job(project_dir, job_dir, mode="preview", shots=None, *, memory=None):
                     entry = candidate
                     break
         entry["key"] = frame_key(entry)
-        entry.update(first_frame=first_frame, audio=sound, caption=line["text"] if line else None)
+        entry.update(first_frame=first_frame, audio=sound, caption=line["text"] if line else entry.get("direction_notes", {}).get("dialogue") or None)
         first_frame += entry["frames"]
         job_shots.append(entry)
 

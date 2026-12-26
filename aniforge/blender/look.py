@@ -275,7 +275,17 @@ def toon(name, colour, shade=CLOTH_SHADE, rim=.5, zones=(), texture=None, cutout
         if width:
             inside = nodes.math("MULTIPLY", inside, nodes.math("LESS_THAN", distance, width))
         colour, shades = nodes.mix(inside, colour, over), nodes.mix(inside, shades, over_shade)
-    _use(nodes, _toon(), end, Colour=colour, Shade=shades, Rim=rim)
+    if STYLE.get("directed") and name.endswith(" face"):
+        # Keep the fringe wash. Cut a single warm shadow on the smoothed cheek normals.
+        normal = nodes.add("NewGeometry").outputs["Normal"]
+        key = nodes.add("VectorMath", normal, (-.71, -.66, .24), operation="DOT_PRODUCT").outputs["Value"]
+        dark = nodes.mix(1., colour, (.74, .48, .55, 1.), "MULTIPLY")
+        threshold = .21 if STYLE["name"] == "nocturne" else -.07
+        colour = nodes.mix(nodes.math("GREATER_THAN", key, threshold), dark, colour)
+        edge = nodes.math("GREATER_THAN", nodes.add("LayerWeight", .5).outputs["Facing"], .83)
+        _use(nodes, _flat(), end, Colour=nodes.mix(nodes.math("MULTIPLY", edge, .29), colour, STYLE.get("edge", (1.,.8,.5,1.))))
+    else:
+        _use(nodes, _toon(), end, Colour=colour, Shade=shades, Rim=rim)
     if texture and cutout is not None:  # the picture is see-through where its alpha is not above `cutout`
         seen = nodes.math("GREATER_THAN", painting.outputs[1], cutout)
         nodes.set(end.inputs[0], nodes.add("MixShader", seen, nodes.add("BsdfTransparent").outputs[0], end.inputs[0].links[0].from_socket).outputs[0])

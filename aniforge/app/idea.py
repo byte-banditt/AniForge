@@ -1,5 +1,7 @@
 """Screen 1: speak or type an idea. Sarvam writes the script and plans the shots."""
 
+import sqlite3
+
 from PySide6.QtCore import QSize, Qt
 from PySide6.QtWidgets import QCheckBox, QGridLayout, QHBoxLayout, QLineEdit, QInputDialog, QMessageBox, QProgressBar, QSpinBox, QVBoxLayout, QWidget
 
@@ -90,6 +92,15 @@ class IdeaPage(Page):
         column.addLayout(self.cast_rows)
         self.recall = button("Recall series actor", self.recall_actor)
         column.addWidget(row(button("Add role", lambda: self.add_role("hi-IN")), self.recall))
+        self.automatic = QCheckBox("Time the director cut from story beats")
+        self.automatic.setChecked(True)
+        self.manual = QCheckBox("If rig checks fail, consult the public Blender Manual using a fixed technical URL")
+        self.manual.setToolTip("No story, project or design is sent.")
+        self.direct = button("Direct locally", self.open_director)
+        self.resume = button("Resume review", lambda: self.open_director(True))
+        column.addWidget(label("Director · offline", "heading"))
+        column.addWidget(row(self.direct, self.resume, self.automatic))
+        column.addWidget(self.manual)
         self.length = QSpinBox()
         self.length.setRange(15, 60)
         self.length.setValue(30)
@@ -147,6 +158,42 @@ class IdeaPage(Page):
         column.addWidget(self.script)
         column.addWidget(self.others)
         column.addStretch(1)
+
+    def begin_direction(self, label="Creator", rewrite=False):
+        from .direction import interview
+        from .review import Review
+        prompt = self.text.toPlainText().strip()
+        if not prompt:
+            raise ValueError("Describe a scene first.")
+        cast = {c["id"]: c for c in self.app.store.project["characters"]}
+        data = interview(prompt, [box.currentData() for _,box,_ in self.cast_inputs],
+                         None if self.auto_style.isChecked() else self.style.value(),
+                         None if self.automatic.isChecked() else self.length.value(),
+                         [cast[k] for k,_,_ in self.cast_inputs if k in cast] if self.keep_builds.isChecked() else [])
+        self.keep()
+        review = Review(self.app.home, self.app.store)
+        if rewrite and review.data:
+            data["answers"] = dict(review.data["interview"]["answers"])
+        data["manual"] = self.manual.isChecked()
+        review.start(data, label)
+        return review
+
+    def open_director(self, resume=False):
+        from .review import Review
+        from .review_dialog import DirectorDialog
+        try:
+            if resume:
+                review = Review(self.app.home, self.app.store)
+            else:
+                folder = self.app.store.folder
+                if folder and (folder / ".director" / "draft.json").is_file():
+                    if QMessageBox.question(self, "Restart interview?", "Rewrite from Idea with your answers? This replaces the working draft. Saved cuts stay available.") != QMessageBox.StandardButton.Yes:
+                        return
+                review = self.begin_direction(rewrite=True)
+            DirectorDialog(self.app, review).exec()
+        except (ValueError, OSError, RuntimeError, sqlite3.Error, KeyError, TypeError, AttributeError) as error:
+            self.app.fail(error)
+        self.app.refresh()
 
     def rebuild_location(self):
         description = self.location.toPlainText().strip()
@@ -333,6 +380,7 @@ class IdeaPage(Page):
             self.location.show_text("")
             self.location_store = self.app.store
             self.auto_style.setChecked(True)
+            self.manual.setChecked(False)
             self.keep_builds.setChecked(True)
             self.track_events.setChecked(False)
             self.script_mode = None
@@ -367,6 +415,10 @@ class IdeaPage(Page):
         self.lines = self._replaced(self.script, self.lines, [
             (names.get(l["who"], l["who"]), CATALOGUE["directions"].get(l["direction"], {}).get("label", "?"), l["text"], l["meaning"]) for l in project["lines"]])
         self.write.setVisible(bool(project["shots"] or project["characters"]))
+        self.direct.setEnabled(not self.app.worker.busy)
+        self.resume.setEnabled(not self.app.worker.busy)
+        folder = self.app.store.folder
+        self.resume.setVisible(bool(folder and (folder / ".director" / "draft.json").is_file()))
         self.write.setEnabled(not self.app.worker.busy)
         for field in (self.silent, self.auto_style, self.style, self.keep_builds, self.track_events, self.recall):
             field.setEnabled(not self.app.worker.busy)

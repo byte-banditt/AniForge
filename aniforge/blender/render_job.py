@@ -60,14 +60,26 @@ def render_frames(studio, shot, catalogue, place):
     """Every finished frame is kept, so a stopped render goes on where it was."""
     place.mkdir(parents=True, exist_ok=True)
     scene, count = Shot(studio, shot, catalogue), shot["frames"]
+    performance = None
+    if "direction_notes" in shot:
+        from performance import Performance
+        performance = Performance(scene)
     try:
         for number in range(count):
+            if performance:
+                studio.scene.frame_set(number + 1)
             scene.frame(number)  # also for finished frames, because hair and cloth depend on the frames before
+            if performance:
+                performance.frame(number)
+            if shot.get("board") and number not in (0, count // 2, count - 1):
+                continue
             target = place / f"{number + 1:04d}.png"
             if not target.exists():
                 save(studio, target)
             if number % 4 == 3 or number + 1 == count:
                 tell(event="shot", shot=shot["id"], frame=number + 1, frames=count)
+        if performance:
+            performance.save(place)
     finally:
         scene.remove()
     (place / "done.json").write_text(json.dumps({"frames": count}) + "\n", encoding="utf-8")
@@ -111,19 +123,29 @@ def render_job(folder):
             continue
         target = place[shot["id"]].with_suffix(".png") if still else place[shot["id"]]
         ready = target.exists() if still else (target / "done.json").exists()
+        if ready and not still and "direction_notes" in shot:
+            count = shot["frames"]
+            numbers = (1, count//2 + 1, count) if shot["board"] else range(1, count + 1)
+            ready = (target / "take.blend").is_file() and all((target / f"{i:04d}.png").is_file() for i in numbers)
         if not ready:
             cast = {c["id"]: c for c in job["characters"]}
             visible = shot.get("visible", list(cast))
             gesture = any(catalogue["moves"][a["move"]]["kind"] == "gesture" for a in shot["actions"])
             important = featured(shot)
             rain = bool({"rain", "rain_slow"}.intersection(shot["effects"]))
-            signature = (visible, rain, shot.get("cinematic"), shot.get("look"), shot.get("eye_patches"),
+            notes = shot.get("direction_notes")
+            signature = (shot["id"] if notes else None, visible, rain, shot.get("cinematic"), shot.get("look"), shot.get("eye_patches"),
                          gesture or bool(job.get("setting")), shot.get("detail"), important if shot.get("detail") else None)
             if studio is None or studio.signature != signature:
                 if studio is not None:
                     import bpy
                     bpy.ops.wm.read_factory_settings(use_empty=False)
-                studio = Studio(dict(job, style=shot.get("look", job.get("style", "cel")), characters=[cast[i] for i in visible], shots=[shot]), folder)
+                setting = notes["world"]["set"] if notes else job.get("setting")
+                if setting:
+                    issues = check_setting(setting)
+                    if issues:
+                        raise ValueError(issues[0])
+                studio = Studio(dict(job, setting=setting, style=shot.get("look", job.get("style", "cel")), characters=[cast[i] for i in visible], shots=[shot]), folder)
                 studio.signature = signature
             (render_still if still else render_frames)(studio, shot, catalogue, target)
         tell(event="shot_done", shot=shot["id"], reused=ready)
