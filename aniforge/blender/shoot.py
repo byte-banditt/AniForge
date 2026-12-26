@@ -97,8 +97,8 @@ class Studio:
         scene.world.node_tree.nodes["Background"].inputs[0].default_value = (0, 0, 0, 1)
         scene.render.resolution_x, scene.render.resolution_y = job["resolution"]
         art = (job.get("setting") or {}).get("art")
-        self.hold = art["hold"] if art else 2
         use_style(job.get("style", "cel"), scene, art)
+        self.hold = art["hold"] if art else 1 if STYLE["name"] == "jewel" else 2
         scene.render.resolution_percentage, scene.render.fps = 100, job["fps"]
         scene.render.image_settings.file_format, scene.render.image_settings.color_mode = "PNG", "RGB"
         self.sun = bpy.data.objects.new("sun", bpy.data.lights.new("sun", "SUN"))
@@ -109,6 +109,7 @@ class Studio:
         scene.collection.objects.link(self.camera)
         scene.camera = self.camera
         shot = next(iter(job.get("shots", [])), {})
+        self.cinematic = shot.get("cinematic", "bounce" in STYLE)
         self.setting = job.get("setting")
         self.scenery = bpy.data.collections.new(self.setting["name"] if self.setting else "courtyard")
         scene.collection.children.link(self.scenery)
@@ -120,7 +121,7 @@ class Studio:
         elif self.setting:
             STYLE["line"] *= self.setting["ink"]
             STYLE["shade"] *= self.setting["shade"]
-            wet = (shot.get("cinematic") and self.setting["surface"] in ("stone", "metal", "wood")
+            wet = (self.cinematic and self.setting["surface"] in ("stone", "metal", "wood")
                    and bool({"rain", "rain_slow"}.intersection(shot.get("effects", [])))
                    and not shot.get("detail"))
             if wet:
@@ -133,13 +134,13 @@ class Studio:
         light = shot.get("detail") in ("light", "storyboard") and job["mode"] != "final"
         if light:
             scene.eevee.taa_render_samples = 2
-        elif shot.get("cinematic") and job["mode"] == "preview":
+        elif self.cinematic and job["mode"] == "preview":
             scene.eevee.taa_render_samples = 12
         important = featured(shot)
         self.people = {}
         for character in job["characters"]:
             key = character["id"]
-            design = dict(character, cinematic=shot.get("cinematic"), eye_patch=shot.get("eye_patches", {}).get(key),
+            design = dict(character, cinematic=self.cinematic, eye_patch=shot.get("eye_patches", {}).get(key),
                           simplify=light and key not in important)
             self.people[key] = person(design, scene.collection, folder, articulated)
 
@@ -231,7 +232,7 @@ class Shot:
         self.mouth = json.loads((studio.folder / shot["mouth"]).read_text(encoding="utf-8"))["shapes"] if shot["mouth"] else {}
         self.fight = fight
         self.exchange = shot.get("exchange")
-        self.cinematic = shot.get("cinematic", False)
+        self.cinematic = studio.cinematic
         self.letters = []
         if self.exchange:
             for number, colour in enumerate(("#fff4ce", "#86d9f9")):
@@ -277,6 +278,25 @@ class Shot:
     def _direct(self, name, actor, pose, face, t):
         mark = self.shot.get("marks", {}).get(name, {})
         look = mark.get("look")
+        if ("bounce" in STYLE and not look and not self.exchange and not self.fight
+                and name in self.expressions and actor is not self.speaker and not actor.part.acts):
+            # A silent reaction starts in the eyes, then settles into the head and shoulders.
+            # Leave authored actions, sightlines and contact poses alone.
+            timing = min(.85, self.length * .70)
+            def ease(delay, span):
+                u = min(1, max(0, (t / timing - delay) / span))
+                return u * u * (3 - 2 * u)
+            goal = {"smile_soft_eyes": (-4, 6, 7), "low_brows_eyes_down": (10, -5, -9),
+                    "hard_brows_tight_mouth": (5, -3, 11), "wide_eyes": (-6, 2, -8)}.get(face["face"])
+            if goal:
+                pitch, tilt, yaw = goal
+                lead, follow = ease(.06, .24), ease(.21, .68)
+                pose["nod"] += pitch * follow + 3 * math.sin(follow * math.pi)
+                pose["tilt"] += tilt * ease(.26, .74)
+                pose["look"] += yaw * follow
+                pose["twist"] += yaw * .36 * ease(.4, .85)
+                face["look"] = (lead - .78 * follow) * math.copysign(.79, yaw)
+                face["strength"] = .12 + .88 * ease(.15, .80)
         if look:
             delta = self.actors[look].place - actor.place
             yaw = math.degrees(math.atan2(delta.x, -delta.y))
@@ -376,8 +396,20 @@ class Shot:
             self._direct(name, actor, pose, face, held)
             actor.stand(body, pose)
             strong = self.glow[0] is actor and "energy_glow" in self.effects.names and t >= self.glow[1]
-            actor.person.show(face, held, 1.1 if strong else .35)
+            wind = .35
+            if "bounce" in STYLE and self.effects.names & {"rain", "rain_slow"}:
+                wind += .52 * (.5 + .5 * math.sin(4 * held - 1))
+            actor.person.show(face, held, 1.1 if strong else wind)
         at, target, fov = self.look(t)
+        roll = 0.
+        if STYLE["name"] == "impact" and self.hits and self.shot["camera"] == "low_side_track":
+            # Anticipate the nearest hit, hold through contact, ease back on recovery.
+            moment, hit = min(self.hits, key=lambda item: abs(item[0] - t))
+            age = (t - moment) * FPS
+            push = math.exp(-(age / (4 if age < 0 else 7)) ** 2)
+            target = target.lerp(hit, .37 * push)
+            fov *= 1 - .23 * push
+            roll = math.radians(-3 - 6 * push)
         if self.exchange:
             self._letters(held)
             if self.shot.get("focus_on") == "@letter":
@@ -386,12 +418,16 @@ class Shot:
         power = .013 if "shake_strong" in self.effects.names else .005 if "shake_light" in self.effects.names else 0
         x, y = shake(t, self.jolts, power, self.shot["seed"]) if power else (0, 0)
         view = look_from(at, target) @ Matrix.Rotation(x, 4, "Y") @ Matrix.Rotation(y, 4, "X")
+        if roll:
+            view @= Matrix.Rotation(roll, 4, "Z")
         camera, scene = self.studio.camera, self.studio.scene
         camera.matrix_world, camera.data.angle = view, math.radians(fov)
         if self.cinematic:
             camera.data.dof.use_dof = True
             camera.data.dof.focus_distance = (at - target).length
             camera.data.dof.aperture_fstop = 3.2 if self.shot["camera"] != "wide_two" else 7.1
+            if "bounce" in STYLE and self.shot["camera"] not in ("wide_two", "low_side_track", "orbit"):
+                camera.data.dof.aperture_fstop = 2.0 if STYLE["name"] in ("waterlight", "jewel") else 2.8
             camera.data.dof.aperture_blades = 7
         else:
             camera.data.dof.use_dof = False

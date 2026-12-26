@@ -102,6 +102,25 @@ def test_a_style_changes_every_shot_and_no_style_is_the_first_look(tmp_path):
     assert "Style: 'oil painting'" in problems(lambda p: p.update(style="oil painting"))
 
 
+def test_shot_look_overrides_project_in_renderer_and_freshness_check(tmp_path):
+    from aniforge.app.store import Store
+
+    folder, job = sample(tmp_path)
+    edit(folder, lambda p: p["shots"][0].update(look="waterlight", effects=["rain"]))
+    before = load_project(folder)
+    first, second = (s["id"] for s in before["shots"][:2])
+    original = keys(build_job(folder, job))
+    edit(folder, lambda p: p.update(style="jewel"))
+    after = load_project(folder)
+    changed = keys(build_job(folder, job))
+    assert original[first] == changed[first] and original[second] != changed[second]
+    assert Store._mark(before, first) == Store._mark(after, first)
+    assert Store._mark(before, second) != Store._mark(after, second)
+    edit(folder, lambda p: p["shots"][0].update(cinematic=False))
+    flat = keys(build_job(folder, job))
+    assert flat[first] != changed[first] and flat[second] == changed[second]
+
+
 def test_changing_one_line_changes_only_its_own_shot(tmp_path):
     folder, job = sample(tmp_path)
     before = keys(build_job(folder, job))

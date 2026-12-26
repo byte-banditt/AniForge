@@ -21,6 +21,17 @@ STYLES = {
     "vivid": {"line": 1.9, "ink": (0, 0, 0, 1), "lit": .34, "colour": 1.4, "gain": (1.32, 1.32, 1.32), "lift": (-.07, -.07, -.07)},
     "neon": {"line": .9, "ink": (.05, .0, .09, 1), "lit": .38, "colour": 1.5, "gain": (1.25, .86, 1.45), "lift": (.02, -.06, .05), "bloom": .7},
 }
+# Opt-in animation looks. Existing jobs retain the original two-tone shader.
+STYLES.update({
+    "impact": dict(line=1.24, lit=.42, shade=1.16, colour=1.18, gain=(1.12, 1.07, 1.03),
+                   lift=(-.04, -.045, -.04), bloom=.08, bounce=(.24, .19, .34, 1), edge=(1., .55, .28, 1)),
+    "nocturne": dict(line=.72, lit=.47, shade=1.19, colour=.93, gain=(1.02, 1., 1.04),
+                     lift=(-.019, -.016, .006), bloom=.16, bounce=(.24, .25, .49, 1), edge=(1.6, .63, .22, 1)),
+    "waterlight": dict(line=.68, lit=.29, shade=.91, colour=1.08, gain=(.93, 1., 1.06),
+                       lift=(.006, .014, .028), bloom=.30, bounce=(.32, .52, .76, 1), edge=(.61, 1.1, 1.6, 1)),
+    "jewel": dict(line=.55, lit=.22, shade=.74, colour=1.06, gain=(1.07, 1., 1.02),
+                  lift=(.014, .006, .017), bloom=.24, bounce=(.63, .40, .56, 1), edge=(1.6, 1.2, .76, 1)),
+})
 STYLE = dict(CEL)
 
 
@@ -28,12 +39,17 @@ def use_style(name, scene, art=None):
     """Call it once the size of the picture is set, and before anything is drawn, because the materials read STYLE."""
     if name not in STYLES:
         raise ValueError(f"The style {name!r} is not known. This job was made by another version of AniForge.")
+    STYLE.clear()
     STYLE.update({**CEL, **STYLES[name]})
+    STYLE["name"] = name
     if art:
         if STYLE["dots"]:
             # Leave space for midtones on pale sets before applying the halftone screen.
             STYLE.update(gain=(.89, .89, .89), lift=(.015, .015, .015))
-        STYLE.update(ink=linear(art["outline"]), rim=linear(art["rim"]), lit=art["threshold"],
+        threshold = art["threshold"]
+        if "bounce" in STYLE:
+            threshold = min(.7, max(.12, threshold + STYLE["lit"] - CEL["lit"]))
+        STYLE.update(ink=linear(art["outline"]), rim=linear(art["rim"]), lit=threshold,
                      colour=STYLE["colour"] * art["saturation"], bloom=0 if STYLE["dots"] else art["bloom"])
     else:
         STYLE.pop("rim", None)
@@ -66,11 +82,33 @@ def _finished_picture(wide):
     picture = nodes.add("VectorMath", strong.outputs[0], STYLE["gain"], STYLE["lift"], operation="MULTIPLY_ADD").outputs[0]
     picture = nodes.add("VectorMath", picture, (0, 0, 0), operation="MAXIMUM").outputs[0]
     picture = nodes.add("VectorMath", picture, (1, 1, 1), operation="MINIMUM").outputs[0]
+    if "bounce" in STYLE:
+        picture = _exposure(nodes, picture, raw.outputs["Image"])
     if STYLE["dots"]:
         picture = _dots(nodes, picture, raw.outputs["Image"], wide)
     end = tree.nodes.new("NodeGroupOutput")
     nodes.set(end.inputs[0], nodes.add("Gamma", picture, 2.2).outputs[0])
     return tree
+
+
+def _exposure(nodes, picture, size):
+    """Shade the frame edge and scatter light from the bright side of the composition."""
+    coord = nodes.tree.nodes.new("CompositorNodeImageCoordinates")
+    nodes.set(coord.inputs[0], size)
+    uv = coord.outputs["Normalized"]
+    metric = nodes.add("VectorMath", uv, (.5, .52, 0), operation="DISTANCE").outputs["Value"]
+    falloff = nodes.math("MULTIPLY", metric, metric)
+    amount = {"impact": .85, "nocturne": 1.08, "waterlight": .75, "jewel": .45}[STYLE["name"]]
+    exposure = nodes.math("SUBTRACT", 1.04, nodes.math("MULTIPLY", amount, falloff))
+    shade = nodes.add("VectorMath", picture, operation="SCALE")
+    nodes.set(shade.inputs["Scale"], exposure)
+    # Light spills diagonally from upper left. Keep ink dark on the shadow side.
+    key = nodes.add("VectorMath", uv, (.03, 1.05, 0), operation="DISTANCE").outputs["Value"]
+    veil = nodes.math("MAXIMUM", 0, nodes.math("SUBTRACT", 1., key))
+    scattering = nodes.add("VectorMath", STYLE["edge"][:3], operation="SCALE")
+    intensity = {"impact": .03, "nocturne": .11, "waterlight": .20, "jewel": .15}[STYLE["name"]]
+    nodes.set(scattering.inputs["Scale"], nodes.math("MULTIPLY", intensity, nodes.math("MULTIPLY", veil, veil)))
+    return nodes.add("VectorMath", shade.outputs[0], scattering.outputs[0], operation="ADD").outputs[0]
 
 
 def _dots(nodes, picture, size, wide):
@@ -165,11 +203,27 @@ def _toon():
     light = nodes.add("RGBToBW", nodes.add("ShaderToRGB", nodes.add("BsdfDiffuse", (1, 1, 1, 1)).outputs[0]).outputs[0]).outputs[0]
     lit = nodes.math("GREATER_THAN", light, STYLE["lit"])
     shade = nodes.mix(STYLE["shade"], start.outputs["Colour"], start.outputs["Shade"], "MULTIPLY")
-    colour = nodes.mix(lit, shade, start.outputs["Colour"])
+    base = start.outputs["Colour"]
+    if "bounce" in STYLE:
+        # Two cut shadow planes and a graded cap. ShaderToRGB includes cast shadows.
+        occluded = nodes.math("LESS_THAN", light, STYLE["lit"] * .45)
+        shade = nodes.mix(occluded, shade, STYLE["bounce"], "MULTIPLY")
+        level = nodes.math("MINIMUM", 1., nodes.math("MULTIPLY", light, 1.15))
+        base = nodes.mix(level, nodes.mix(1., base, (.74, .75, .87, 1), "MULTIPLY"), base)
+    colour = nodes.mix(lit, shade, base)
     edge = nodes.math("GREATER_THAN", nodes.add("LayerWeight", .5).outputs["Facing"], .80)
     up = nodes.math("GREATER_THAN", nodes.add("SeparateXYZ", nodes.add("NewGeometry").outputs["Normal"]).outputs[2], .15)
     rim = nodes.math("MULTIPLY", nodes.math("MULTIPLY", edge, up), start.outputs["Rim"])
-    _finish(nodes, end, nodes.mix(rim, colour, STYLE.get("rim", (.62, .74, 1, 1))), lit)
+    if "bounce" in STYLE:
+        # The key catches one side of the silhouette. Leave a narrow line on the other side.
+        facing = nodes.add("LayerWeight", .5).outputs["Facing"]
+        normal = nodes.add("NewGeometry").outputs["Normal"]
+        incidence = nodes.add("VectorMath", normal, (-.78, .27, .56), operation="DOT_PRODUCT").outputs["Value"]
+        edge = nodes.math("GREATER_THAN", facing, .67 if STYLE["name"] == "impact" else .58)
+        light_side = nodes.math("GREATER_THAN", incidence, .15)
+        strength = nodes.math("MULTIPLY", edge, nodes.math("MULTIPLY", light_side, start.outputs["Rim"]))
+        rim = nodes.math("MAXIMUM", strength, nodes.math("MULTIPLY", rim, .32))
+    _finish(nodes, end, nodes.mix(rim, colour, STYLE.get("rim", STYLE.get("edge", (.62, .74, 1, 1)))), lit)
     return nodes.tree
 
 
@@ -203,13 +257,17 @@ def _use(nodes, group, end, **inputs):
     nodes.tree.links.new(node.outputs[0], end.inputs[0])
 
 
-def toon(name, colour, shade=CLOTH_SHADE, rim=.5, zones=(), texture=None, cutout=None):
+def toon(name, colour, shade=CLOTH_SHADE, rim=.5, zones=(), texture=None, cutout=None, wash=None):
     """`zones` are (attribute, colour, its shade, width): where the attribute is above 0, that colour covers the ones
     before it. With a width it is only a border, as wide as that."""
     material, nodes, end = _material(name)
     if texture:
         painting = nodes.add("TexImage", image=texture)
         colour = nodes.mix(1.0, painting.outputs[0], colour, "MULTIPLY")
+    if wash:
+        attribute, tone = wash
+        strength = nodes.add("Attribute", attribute_name=attribute).outputs["Fac"]
+        colour = nodes.mix(strength, colour, tone)
     shades = shade
     for attribute, over, over_shade, width in zones:
         distance = nodes.add("Attribute", attribute_name=attribute).outputs["Fac"]

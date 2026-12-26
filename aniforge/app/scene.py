@@ -13,7 +13,7 @@ from pathlib import Path
 from PySide6.QtCore import QEasingCurve, QPointF, QRectF, QSize, Qt, QTimer, QUrl, QVariantAnimation, Signal
 from PySide6.QtGui import QBrush, QColor, QFont, QFontMetricsF, QGuiApplication, QImage, QLinearGradient, QPainter, QPainterPath, QPen, QPixmap, QPolygonF
 from PySide6.QtMultimedia import QAudioOutput, QMediaPlayer, QVideoSink
-from PySide6.QtWidgets import QAbstractButton, QButtonGroup, QHBoxLayout, QPushButton, QSizePolicy, QWidget
+from PySide6.QtWidgets import QAbstractButton, QButtonGroup, QGridLayout, QHBoxLayout, QPushButton, QSizePolicy, QWidget
 
 ART = Path(__file__).parent / "art"
 NIGHT, RAIL, PANEL, FIELD, EDGE = "#10121c", "#0a0c14", "#191c2a", "#242838", "#373d54"
@@ -428,16 +428,16 @@ class PictureChoice(QWidget):
         """items: [(value, text, picture)]"""
         super().__init__()
         self.cards, self.group = {}, QButtonGroup(self)
-        line = QHBoxLayout(self)
+        line = QGridLayout(self)
         line.setContentsMargins(0, 0, 0, 0)
         line.setSpacing(8)
-        for value, text, picture in items:
+        for index, (value, text, picture) in enumerate(items):
             card = PictureCard(picture, text)
             card.setCheckable(True)
             card.clicked.connect(lambda _: self.picked.emit())
             self.group.addButton(card)
             self.cards[value] = card
-            line.addWidget(card)
+            line.addWidget(card, index // 5, index % 5)
 
     def value(self):
         return next((value for value, card in self.cards.items() if card.isChecked()), None)

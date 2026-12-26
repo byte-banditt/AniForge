@@ -29,7 +29,7 @@ job/
 | `shots[].marks` | Position per actor with x, y, yaw and optional look target |
 | `shots[].focus`, `focus_on`, `speaker` | Camera subject IDs, optional override including `@letter`, and the speaker when focus is independent |
 | `shots[].exchange`, `expressions` | Optional giver and receiver IDs and direction per actor |
-| `shots[].look`, `cinematic` | Optional style override and lens effects |
+| `shots[].look`, `cinematic` | Optional style override and boolean lens override. An omitted lens setting follows the effective style. Impact, Nocturne, Waterlight and Jewel enable it by default. |
 | `shots[].detail` | Optional light or storyboard setting for previews and stills. Finals use full detail |
 | `shots[].eye_patches` | Visible changes resolved at story time. The job excludes the separate history and voice library |
 | `shots[].direction`, `strength` | Acting for the speaker. Look up face and body in `catalogue.json` |
@@ -78,7 +78,7 @@ blender --background --factory-startup --disable-autoexec --python-exit-code 1 \
 | `preview`, `final` | `out/MODE/film.mp4`: H.264, AAC, captions. Only when every shot in the film is complete |
 
 `KEY10` is the first 10 characters of the shot key. If `done.json` is there, skip the shot. This is what keeps the other shots identical after a change.
-If the look changes in code, delete `out/`.
+A shot with its own `look` ignores changes to the project style. Keep prior renders when changing shader code. Use a fresh job folder to compare a new renderer with a previous build.
 
 **Progress.** Print one line for each event, starting with `ANIFORGE ` and followed by JSON. The app ignores every other line.
 

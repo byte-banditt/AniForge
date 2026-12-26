@@ -389,7 +389,7 @@ def _acting():
     return {"direction": _one_of(CATALOGUE["directions"]), "sound": _maybe(_one_of(CATALOGUE["sounds"]))}
 
 
-LANDMARKS = ("platform", "tower", "house", "pagoda", "arch", "column", "wall", "beam", "pine", "tree", "bamboo", "peak",
+LANDMARKS = ("viaduct", "platform", "tower", "house", "pagoda", "arch", "column", "wall", "beam", "pine", "tree", "bamboo", "peak",
              "crystal", "rock", "lantern", "cloud", "sun", "moon", "stars", "water", "sign", "sailboat", "lighthouse", "profile")
 SURFACES = ("stone", "wood", "grass", "sand", "snow", "metal", "water")
 LAYOUT = {"x": (-14, 14), "depth": (4, 24), "base": (-3, 14), "height": (.1, 18),

@@ -117,7 +117,7 @@ def render_job(folder):
             gesture = any(catalogue["moves"][a["move"]]["kind"] == "gesture" for a in shot["actions"])
             important = featured(shot)
             rain = bool({"rain", "rain_slow"}.intersection(shot["effects"]))
-            signature = (visible, rain and shot.get("cinematic"), shot.get("cinematic"), shot.get("look"), shot.get("eye_patches"),
+            signature = (visible, rain, shot.get("cinematic"), shot.get("look"), shot.get("eye_patches"),
                          gesture or bool(job.get("setting")), shot.get("detail"), important if shot.get("detail") else None)
             if studio is None or studio.signature != signature:
                 if studio is not None:

@@ -87,7 +87,22 @@ The 700-credit local limit covers priced requests. Public installs use Flash. Pr
 
 ## Art direction
 
-The six starting looks support per-film ink and rim colours, lighting, shadows, saturation, glow and pose timing. Manga keeps a monochrome screen. Describe landmarks and the foreground, middle distance and skyline. The director can combine scenery layers and draw new silhouettes using a sequence of widths. Generated designs and dimensions are saved in the project for later shots.
+### Choosing a look
+
+Choose **File → Open Afterglow** to make an editable copy of the six-second example. Render it directly from the **Export** page without calling a model. It has two maker actors and four shots. The first and last shots show Mira on the bridge, with a memory of a sparring match in between.
+
+The six original looks are still available. Four more use layered lighting and a different finish for maker characters. Pick one on **Idea** or override it under **Shots → Cast, positions and camera**.
+
+| Frame | Look | Try it with |
+|---|---|---|
+| <img src="aniforge/app/art/impact.jpg" width="200" alt="Impact ink frame"> | Impact ink | A jab or kick with a target. Low side tracking pushes toward contact. Radial strokes and sparks follow the hit. |
+| <img src="aniforge/app/art/nocturne.jpg" width="200" alt="Nocturne frame"> | Nocturne | A gentle push toward a face with strong side light, cut shadows and fine outlines. |
+| <img src="aniforge/app/art/waterlight.jpg" width="200" alt="Waterlight frame"> | Waterlight | A wide shot of a city footbridge. Ask for a viaduct, towers, stone paving and rain. Wet reflections require full detail. |
+| <img src="aniforge/app/art/jewel.jpg" width="200" alt="Jewel light frame"> | Jewel light | A slow push toward a smile. Extra iris highlights, fine lines and soft focus around the face. |
+
+Lens depth of field follows the look by default. Choose **On** or **Off** to override it for one shot. The four new looks default to **On**. Only maker rigs receive new facial drawings, hair and clothing geometry. Imported actors retain their own meshes. The styles are starting points for original scenes. They do not replicate a reference film.
+
+All ten looks support per-film ink and rim colours, lighting, shadows, saturation, glow and pose timing. Manga keeps a monochrome screen. Describe landmarks and the foreground, middle distance and skyline. The director can combine scenery layers and draw new silhouettes using a sequence of widths. Generated designs and dimensions are saved in the project for later shots.
 
 For example, try a solo harbour dance in bright colours with auburn curls, teal jacket, yellow trousers and a goodbye wave. Then try a moonlit manga mystery with a pale bob, long dark coat, faceted ice and a startled reaction. Use **Silent film** for both.
 

@@ -287,7 +287,8 @@ class Store:
         cast = {c["id"]: c for c in project["characters"]}
         design = [[continuity.actor_for_shot(project, shot, {"id": i, "source": cast.get(i, {}).get("source")})
                    for i in formats.visible_ids(shot, project["characters"])] for shot in shots]
-        return digest([project["title"] if shot_id is None else "", project.get("style", formats.DEFAULT_STYLE), project["seed"],
+        style = project.get("style", formats.DEFAULT_STYLE) if any("look" not in s for s in shots) else formats.DEFAULT_STYLE
+        return digest([project["title"] if shot_id is None else "", style, project["seed"],
                        shots, lines, design, *design_inputs({**project, "shots": shots})])[:16]
 
     def remember_made(self, project, job):

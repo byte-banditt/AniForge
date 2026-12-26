@@ -144,7 +144,6 @@ def build_job(project_dir, job_dir, mode="preview", shots=None, *, memory=None):
 
     lines = {line["id"]: line for line in project["lines"]}
     style = project.get("style", DEFAULT_STYLE)
-    styled = [] if style == DEFAULT_STYLE else [style]  # so films made before there were styles keep their keys
     cast = {c["id"]: c for c in characters}
     job_shots, first_frame = [], 0
     for shot in map(full_shot, project["shots"]):
@@ -176,6 +175,8 @@ def build_job(project_dir, job_dir, mode="preview", shots=None, *, memory=None):
         if detail.get(shot["id"], "full") != "full":
             entry["detail"] = detail[shot["id"]]
         inputs = design_inputs({**project, "shots": [shot]})
+        # An explicit shot look already lives in the entry and overrides the project look.
+        styled = [] if "look" in shot or style == DEFAULT_STYLE else [style]
         def frame_key(candidate):
             return digest([1, mode, MODES[mode], CATALOGUE["version"], visible, candidate, *styled, *inputs])
 

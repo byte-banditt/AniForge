@@ -21,9 +21,9 @@ class Blocking(QDialog):
         layout = QVBoxLayout(self)
         people = [(c["id"], c["name"]) for c in project["characters"]]
         visible = formats.visible_ids(shot, project["characters"])
-        self.cinematic = QCheckBox("Lens depth of field")
-        self.cinematic.setChecked(shot.get("cinematic", False))
-        layout.addWidget(self.cinematic)
+        self.cinematic = combo([(None, "Use look default"), (True, "On"), (False, "Off")])
+        choose(self.cinematic, shot.get("cinematic"))
+        layout.addWidget(row(label("Lens depth of field"), self.cinematic, stretch=self.cinematic))
         self.style = combo([(None, "Project look"), *((k, v["label"]) for k, v in formats.CATALOGUE["styles"].items())])
         choose(self.style, shot.get("look"))
         layout.addWidget(row(label("Shot look"), self.style, stretch=self.style))
@@ -70,13 +70,17 @@ class Blocking(QDialog):
     def accept(self):
         marks = {actor: dict(x=x.value(), y=y.value(), yaw=yaw.value(), look=look.currentData())
                  for actor, (toggle, x, y, yaw, look, _) in self.fields.items() if toggle.isChecked()}
-        values = dict(cinematic=self.cinematic.isChecked(), story_time=self.time.value(), visible=list(marks), marks=marks, focus_on=self.focus.currentData())
+        values = dict(story_time=self.time.value(), visible=list(marks), marks=marks, focus_on=self.focus.currentData())
         if self.style.currentData():
             values["look"] = self.style.currentData()
         values["expressions"] = {i: fields[-1].currentData() for i, fields in self.fields.items()
                                       if i in marks and fields[-1].currentData()}
         values["exchange"] = dict(giver=self.giver.currentData(), receiver=self.receiver.currentData()) if self.giver.currentData() else None
         updated = {**self.shot, **values}
+        if self.cinematic.currentData() is None:
+            updated.pop("cinematic", None)
+        else:
+            updated["cinematic"] = self.cinematic.currentData()
         if not self.style.currentData():
             updated.pop("look", None)
         shots = [updated if s["id"] == self.shot["id"] else s for s in self.project["shots"]]

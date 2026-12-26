@@ -7,7 +7,7 @@ import bpy
 import numpy as np
 from mathutils import Matrix, Vector
 
-from look import Nodes, linear, tint, behind, glow, mesh_object, move_points, painted, set_impact, toon
+from look import STYLE, Nodes, linear, tint, behind, glow, mesh_object, move_points, painted, set_impact, toon
 from moves import FPS
 
 STONE, STONE_LOW, WOOD = (.118, .135, .200, 1), (.095, .108, .168, 1), (.135, .058, .036, 1)
@@ -67,6 +67,21 @@ def sky_gradient(where, horizon=(.115, .155, .255, 1), zenith=(.022, .030, .070,
     cloud.inputs["Scale"].default_value = .085
     tone = n.mix(n.math("MINIMUM", n.math("MAXIMUM", height, 0), 1), horizon, zenith)
     tone = n.mix(n.math("MULTIPLY", n.math("GREATER_THAN", cloud.outputs[0], .53), .45), tone, haze)
+    if "bounce" in STYLE:
+        # Break the sky into long banks of clouds with a fine, sunlit lower edge.
+        p = n.add("VectorMath", n.add("NewGeometry").outputs["Position"], (.38, .38, 1.5), operation="MULTIPLY")
+        noise = n.add("TexNoise", p.outputs[0])
+        noise.inputs["Scale"].default_value = .43
+        noise.inputs["Detail"].default_value = 6
+        band = n.math("ADD", noise.outputs[0], n.math("MULTIPLY", height, .09))
+        # Nested shadow shapes and a soft penumbra on the undersides.
+        shade = n.mix(n.math("GREATER_THAN", band, .586), tint(zenith, 2.2), tint(zenith, 1.2))
+        cloud_base = n.mix(.32, shade, tone)
+        shade = n.mix(n.math("GREATER_THAN", band, .563), cloud_base, shade)
+        edge = n.math("MULTIPLY", n.math("SUBTRACT", band, .49), 20)
+        tone = n.mix(edge, tone, n.mix(.42, tone, tint(horizon, 1.28)))
+        bank = n.math("MULTIPLY", n.math("SUBTRACT", band, .532), 75)
+        tone = n.mix(bank, tone, shade)
     n.tree.links.new(n.add("Emission", tone).outputs[0], n.add("OutputMaterial").inputs[0])
     angle = np.linspace(0, 2 * np.pi, 33)[:-1]
     ring = [(math.cos(a) * 34, math.sin(a) * 34, z) for z in (-2, 26) for a in angle] + [(0, 0, 34)]
@@ -74,12 +89,70 @@ def sky_gradient(where, horizon=(.115, .155, .255, 1), zenith=(.022, .030, .070,
     sky_dome.visible_shadow = False
 
 
+def viaduct(where, x, y, z, width, height, colour):
+    """Railings and suspended utility lines on the near side of a city view."""
+    from people import ball, join, tube
+    metal, trim, lamps, signals = [], [], [], []
+    length = max(4, width)
+    start = x - length / 2
+    h = max(3.5, height)
+    for level, thick in ((.06, .12), (.26, .035), (.87, .024), (1.02, .06)):
+        metal.append(box((x, y, z + level), (length, .07, thick)))
+    trim.append(box((x, y - .032, z + 1.05), (length, .014, .011)))
+    for i in range(round(length / .16) + 1):
+        xx = start + i * .16
+        metal.append(box((xx, y, z + .52), (.046 if i % 9 == 0 else .014, .04, .98)))
+    # Place the camera between poles. Each conductor hangs lower than its supports.
+    poles = [x + d * length for d in (-.6, -.179, .154, .6)]
+    for index, xx in enumerate(poles):
+        depth = y + .38
+        top = z + h * (.9 if index % 2 else 1)
+        metal.append(tube([(xx, depth, z), (xx, depth, top)], [.102, .065], 12))
+        for dz in (.18, .65, 1.22):
+            metal.append(box((xx, depth, top - dz), (1.65, .065, .06)))
+            for side in (-1, 1):
+                for offset in (.36, .71):
+                    metal.append(box((xx + side * offset, depth, top - dz + .08), (.044, .06, .16)))
+                metal.append(tube([(xx, depth, top - dz - .4), (xx + .65 * side, depth, top - dz)], [.018]*2, 5))
+        for side in (-1, 1):
+            metal.append(box((xx + side * .165, depth, top - 1.71), (.22, .24, .51)))
+            for j in range(5):
+                trim.append(box((xx + side*.165, depth-.123, top-1.55-.045*j), (.18, .02, .013)))
+        metal.append(box((xx, depth, z+1.4), (.25, .25, .55)))
+        signals.append(ball((xx, depth-.133, z+1.58), (.061, .02, .061)))
+        direction = 1 if index % 2 else -1
+        lamp = xx + direction * .72
+        metal.append(tube([(xx, depth, z+2), (lamp, depth, z+2.58)], [.036, .023], 6))
+        metal.append(box((lamp, depth, z+2.59), (.47, .18, .078)))
+        lamps.append(box((lamp, depth, z+2.54), (.39, .125, .036)))
+        if index:
+            previous = poles[index-1]
+            for j, offset in enumerate((.13, .26, .68, .72, 1.10, 1.24, 1.33, 1.63)):
+                path = []
+                for t in np.linspace(0, 1, 24):
+                    sag = (1 - (2*t - 1)**2) * (.26 + .09 * (j % 4))
+                    path.append((previous + t * (xx-previous), depth + .035*j,
+                                 old_top * (1-t) + top*t - offset - sag))
+                metal.append(tube(path, [.009 if j % 3 else .017]*24, 5))
+        old_top = top
+    for group, material in ((metal, toon("Viaduct steel", colour)), (trim, toon("Rail edge", tint(colour, 3))),
+                            (lamps, glow("Streetlights", linear("#ffd094"), 6)),
+                            (signals, glow("Signal", linear("#ff3e36"), 4))):
+        mesh_object("Viaduct", *join(group), material, smooth=False, where=where)
+
+
 def platform(where, x, y, width, colour):
     """A commuter train, glazed waiting area and overhead catenary in separate depth planes."""
     from people import join, tube
     steel, glass = linear("#263347"), linear("#50748a")
     cream, warm = linear("#e1d9b8"), linear("#ffce77")
+    detailed = "bounce" in STYLE
+    if detailed:
+        steel, glass, cream = linear("#10182d"), linear("#234363"), linear("#73859a")
     groups = {tone: [] for tone in (steel, glass, cream, warm, colour)}
+    if detailed:
+        blue, amber, red = linear("#7bc8eb"), linear("#e48b46"), linear("#ed4247")
+        groups.update({blue: [], amber: [], red: []})
     def beam(tone, centre, size):
         groups[tone].append(box(centre, size))
     width = max(4, width)
@@ -88,6 +161,29 @@ def platform(where, x, y, width, colour):
         beam(tone, (x, y - .77, z), (width, .09, h))
     for i in range(int(width / 1.22)):
         centre = x - width / 2 + i * 1.22 + .61
+        if detailed:
+            for z in (.24, .32, .39, .47, 2.09, 2.36):
+                beam(steel, (centre, y-.838, z), (1.22, .015, .012))
+            beam(steel, (centre-.59, y-.848, 1.36), (.018, .033, 2.15))
+            beam(cream, (centre, y, 2.51), (.92, 1.25, .12))
+            for sign in (-1, 1):
+                beam(steel, (centre + sign*.34, y-.64, 2.50), (.029, .03, .17))
+            if i % 4 != 1:
+                # Interior mullions, straps and reflected streaks on the exterior pane.
+                beam(steel, (centre, y-.84, 1.48), (.025, .02, .72))
+                beam(steel, (centre, y-.85, 1.30), (1.04, .02, .14))
+                for j in range(5):
+                    xx = centre + (j-2)*.196
+                    beam(amber if (i+j)%4 else blue, (xx, y-.86, 1.25), (.145, .02, .018))
+                    beam(cream, (xx, y-.86, 1.737), (.012, .012, .136))
+                    beam(cream, (xx, y-.86, 1.68), (.078, .012, .014))
+                for offset in (-.32, .22):
+                    for dx in (0, .054):
+                        groups[cream].append(tube([(centre+offset+dx, y-.87, 1.41),
+                                                  (centre+offset+dx+.13, y-.87, 1.75)], [.006, .012], 4))
+            else:
+                beam(warm, (centre, y-.93, 2.25), (.37, .023, .055))
+                beam(red, (centre+.28, y-.93, 2.25), (.052, .023, .055))
         if i % 4 == 1:
             for sign in (-1, 1):
                 door = centre + sign * .264
@@ -115,7 +211,12 @@ def platform(where, x, y, width, colour):
         beam(steel, (x - width / 2 + .25 * n, y - 1.98, .011), (.016, .22, .006))
     for tone, shapes in groups.items():
         if shapes:
-            material = glow("Platform lights", tone, 1.6) if tone == warm else toon("Platform", tone)
+            if detailed and tone in (blue, amber, red, warm):
+                material = glow("Platform lights", tone, 3.4 if tone == warm else 1.9)
+            elif detailed:
+                material = painted("Platform", tone, scale=2.2, far=68, light=True)
+            else:
+                material = glow("Platform lights", tone, 1.6) if tone == warm else toon("Platform", tone)
             mesh_object("Platform", *join(shapes), material, smooth=False, where=where)
 
 
@@ -140,6 +241,9 @@ def location(where, plan, wet=False):
             x = layer["x"] + (i / (count - 1) - .5) * layer["span"] if count > 1 else layer["x"]
             y, z, w, h = (layer[k] for k in ("depth", "base", "width", "height"))
             # Keep the centre of elevated details inside the camera frustum. Root trees and buildings.
+            if kind == "viaduct":
+                viaduct(where, x, y, z, w, h, colour)
+                continue
             if kind == "platform":
                 platform(where, x, y, w, colour)
                 continue
@@ -243,6 +347,12 @@ def location(where, plan, wet=False):
                         for floor_no in range(1, 13):
                             if rng.random() > .4:
                                 lights.append(box((xx, y + .68 - d / 2, floor_no * hh / 13), (.42 * w, .03, .025)))
+                if kind == "tower" and "bounce" in STYLE:
+                    main.append(box((x + .11*w, y, z+h+.12), (.39*w, d*.52, .24)))
+                    dark.append(box((x-.20*w, y, z+h+.21), (.024, .024, .53)))
+                    lights.append(box((x-.20*w, y, z+h+.46), (.052, .052, .045)))
+                    for level in np.arange(z + .35, z + h, .54):
+                        dark.append(box((x, y-d/2-.018, level), (w*.81, .045, .044)))
                 tiers = 4 if kind == "pagoda" else 1
                 for j in range(tiers):
                     level, step, width = z + j * h / tiers, h / tiers, w * (1 - j * .14)
@@ -250,6 +360,21 @@ def location(where, plan, wet=False):
                     if kind != "tower":
                         dark.append(box((x, y, level + step * .88), (width * 1.17, d * 1.3, step * .34), .72))
                     rows = 1 if kind != "tower" else min(24, max(3, int(h * 3)))
+                    if kind == "tower" and "bounce" in STYLE:
+                        # Some buildings have narrow offices and others have horizontal ribbon windows.
+                        bays = rng.choice((4, 7, 10))
+                        density = rng.uniform(.24, .69)
+                        for r in range(rows):
+                            at = level + (r + .48) * step / rows
+                            for col in range(bays):
+                                if rng.random() < density:
+                                    xx = x + (col + .5 - bays/2) * width * .72 / bays
+                                    lights.append(box((xx, y-d/2-.012, at),
+                                                      (width * .49 / bays, .028, step * rng.uniform(.18, .42) / rows)))
+                        for col in range(1, bays):
+                            dark.append(box((x + (col/bays - .5)*width*.72, y-d/2-.016, level + step/2),
+                                            (.016, .04, step)))
+                        continue
                     for r in range(rows):
                         for col in range(5):
                             if kind != "tower" or rng.random() > .38:
@@ -287,6 +412,9 @@ def location(where, plan, wet=False):
         if kind in ("house", "tower"):
             base = tint(base, .16)
         lit = (1, .72, .26, 1) if kind == "house" else colour
+        if kind == "tower" and "bounce" in STYLE:
+            lit = (.88, .60, .30, 1) if layer["depth"] < 14 else (.31, .69, .93, 1)
+            base = tuple(c * .68 + tint(horizon, .35)[i] * fog for i,c in enumerate(base[:3])) + (1.,)
         if kind == "lighthouse":
             base = tuple(.72 + .28 * c for c in colour)
             lit = (1, .8, .24, 1)
@@ -299,7 +427,9 @@ def location(where, plan, wet=False):
         shadow = (.55, .032, .024, 1) if kind == "lighthouse" else tint(base, .38)
         for group, tone in ((main, base), (dark, shadow), (lights, lit)):
             if group:
-                if kind == "water" and group is main:
+                if "bounce" in STYLE and kind in ("tower", "peak", "tree", "rock") and group is not lights:
+                    mat = painted(kind, tone, scale=1.5, far=46, light=True)
+                elif kind == "water" and group is main:
                     mat = painted(kind, tone, scale=.85, glow=.92)
                 else:
                     mat = glow(kind, tone, 1.35) if group is lights else toon(kind, tone)
@@ -424,8 +554,12 @@ class Effects:
             m, k = len(self.splashes), 10
             self.rings = mesh_object("splashes", np.zeros((m * k * 2, 3)), [(b + i, b + (i + 1) % k, b + k + (i + 1) % k, b + k + i) for b in range(0, m * k * 2, k * 2) for i in range(k)],
                                      glow("splash", (.30, .38, .56, 1)), smooth=False, where=where)
-        if "speed_lines" in self.names:
+        if "speed_lines" in self.names or STYLE.get("name") == "impact" and self.struck:
             self.streaks = mesh_object("speed lines", np.zeros((60 * 3, 3)), [(i * 3, i * 3 + 1, i * 3 + 2) for i in range(60)], white, smooth=False, where=where)
+        if STYLE.get("name") == "impact" and self.struck:
+            self.burst = mesh_object("contact sparks", np.zeros((96, 3)),
+                                     [(i, i+1, i+2) for i in range(0, 96, 3)],
+                                     glow("hot edge", (1., .53, .17, 1), 4), smooth=False, where=where)
         if "impact_frame" in self.names:
             self.dome = mesh_object("impact", [(-1, -1, -30), (1, -1, -30), (1, 1, -30), (-1, 1, -30)], [(0, 1, 2, 3)], glow("impact", (1, 1, 1, 1)), smooth=False, where=where)
             self.rays = mesh_object("impact rays", np.zeros((40 * 3, 3)), [(i * 3, i * 3 + 1, i * 3 + 2) for i in range(40)], glow("impact ray", (0, 0, 0, 1)), smooth=False, where=where)
@@ -484,6 +618,8 @@ class Effects:
             low[:, 0] += .10 * z
             near = np.linalg.norm(low - np.array(eye), axis=1)
             thin = .0022 + near[:, None] * half * .0009
+            if "bounce" in STYLE:
+                thin *= (.22 + .29 * (d[:, 3:4] - .22) / .20)
             thin[near < 1.1] = 0
             across = np.array(right) * thin
             high = low + way * (d[:, 3] * slow)[:, None]
@@ -497,11 +633,38 @@ class Effects:
             move_points(self.rings, np.concatenate([place[:, None] + unit * outer[:, None, None], place[:, None] + unit * inner[:, None, None]], 1))
         if hasattr(self, "streaks"):
             points = []
-            for _ in range(60):
-                y = flick.choice((-1, 1)) * (1 - flick.random() ** 1.8 * .62)
-                x, size, thick = flick.uniform(-1.4, .9), flick.uniform(.35, 1.1), flick.uniform(.002, .008)
-                points += [(x, y - thick), (x, y + thick), (x + size * (1 if step % 2 else -1) * blow, y)]
-            move_points(self.streaks, on_glass(points) if blow else np.zeros((180, 3)))
+            far = .5
+            if STYLE.get("name") == "impact":
+                centre = view.inverted() @ spot
+                cx, cy = centre.x / max(.01, -centre.z) / half, centre.y / max(.01, -centre.z) / half * wide
+                far = max(.5, -.68 * centre.z)
+                for i in range(60):
+                    a = math.tau * (i + flick.random()) / 60
+                    w, r = flick.uniform(.001, .008), flick.uniform(.38, 1.04)
+                    points.extend([(cx + math.cos(a + j) * d, cy + math.sin(a + j) * d * wide)
+                                   for j, d in ((-w, 2), (w, 2), (0, r))])
+            else:
+                for _ in range(60):
+                    y = flick.choice((-1, 1)) * (1 - flick.random() ** 1.8 * .62)
+                    x, size, thick = flick.uniform(-1.4, .9), flick.uniform(.35, 1.1), flick.uniform(.002, .008)
+                    points += [(x, y - thick), (x, y + thick), (x + size * (1 if step % 2 else -1) * blow, y)]
+            move_points(self.streaks, on_glass(points, far) if blow else np.zeros((180, 3)))
+        if hasattr(self, "burst"):
+            # Narrow, foreshortened fragments spread from the hand or foot in world space.
+            age = since * FPS / 7
+            self.burst.hide_render = impact or not 0 <= age < 1
+            if not self.burst.hide_render:
+                points = []
+                rng = random.Random(self.seed)
+                for i in range(32):
+                    angle = (i + rng.random()) * math.tau / 32
+                    axis = right * math.cos(angle) + up * math.sin(angle) * .71
+                    normal = back.cross(axis).normalized()
+                    start = spot + back * .12 + axis * (.015 + age * rng.uniform(.31, .92))
+                    radius = rng.uniform(.004, .023) * (1 - age)
+                    tip = start + axis * rng.uniform(.085, .54) * (1 - age)
+                    points.extend((start - normal * radius, start + normal * radius, tip))
+                move_points(self.burst, points)
         if hasattr(self, "dome"):
             dark = impact and since > .5 / FPS  # the second frame is the first one with black and white swapped
             set_impact(impact, invert=dark)

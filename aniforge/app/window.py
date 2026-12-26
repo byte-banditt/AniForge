@@ -127,6 +127,7 @@ class Window(QMainWindow):
         file.addSeparator()
         action(file, "Open the sample project", lambda: self.open_store(lambda: Store.copy_of(SAMPLES / "sample_project", self.home)))
         action(file, "Open The Last Gate", self.open_example)
+        action(file, "Open Afterglow", lambda: self.open_store(lambda: Store.copy_of(SAMPLES / "afterglow", self.home)))
         self.undo_action = action(edit, "Undo", lambda: self.step(self.store.undo), QKeySequence.StandardKey.Undo)
         self.redo_action = action(edit, "Redo", lambda: self.step(self.store.redo), QKeySequence.StandardKey.Redo)
 

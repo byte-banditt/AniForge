@@ -355,6 +355,22 @@
     "neon": {
       "label": "Neon night",
       "look": "glowing pink and violet light, a cyberpunk city mood"
+    },
+    "impact": {
+      "label": "Impact ink",
+      "look": "kinetic battle animation, angular strokes, cut shadows, expressive faces and radial motion accents"
+    },
+    "nocturne": {
+      "label": "Nocturne",
+      "look": "dramatic character acting, chiaroscuro, hard shadow planes, a narrow warm edge and fine cloth creases"
+    },
+    "waterlight": {
+      "label": "Waterlight",
+      "look": "atmospheric city landscapes, layered haze, cool skylight and small reflected lights. Add rain effects only if requested"
+    },
+    "jewel": {
+      "label": "Jewel light",
+      "look": "luminous character close-ups, fine double lashes, faceted irises, delicate strands, luminous fabric edges and soft highlights"
     }
   },
   "parts": {

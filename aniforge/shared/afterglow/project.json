@@ -1,0 +1,253 @@
+{
+  "format": "aniforge.project",
+  "version": 1,
+  "title": "Afterglow",
+  "seed": 96,
+  "style": "cel",
+  "max_seconds": 60.0,
+  "idea": "On a rainy footbridge at dusk, Mira remembers a sparring match with Dev. She smiles.",
+  "characters": [
+    {
+      "id": "mira",
+      "name": "Mira",
+      "language": "en-IN",
+      "source": {
+        "type": "maker",
+        "parts": {
+          "body": "female",
+          "hair": "hair_female",
+          "outfit": "outfit_1",
+          "pieces": [
+            "scarf"
+          ],
+          "height": 1.01,
+          "build": 1.0,
+          "hair_length": 1.0,
+          "jaw": 1,
+          "eyes": 1,
+          "tilt": 0,
+          "head_size": 1,
+          "sweep": 0,
+          "shoulders": 1,
+          "spacing": 1,
+          "opening": 1,
+          "brow": 1,
+          "maturity": 0,
+          "volume": 1,
+          "wave": 0,
+          "sleeves": 1,
+          "cuffs": 1,
+          "hem": 1,
+          "flare": 1,
+          "hair_colour": "#242039",
+          "eye_colour": "#329cab",
+          "skin_colour": "#f4bb93",
+          "outfit_colour": "#263459",
+          "trouser_colour": "#232338",
+          "piece_colour": "#b82746"
+        }
+      }
+    },
+    {
+      "id": "dev",
+      "name": "Dev",
+      "language": "en-IN",
+      "source": {
+        "type": "maker",
+        "parts": {
+          "body": "male",
+          "hair": "hair_male",
+          "outfit": "outfit_2",
+          "pieces": [
+            "belt"
+          ],
+          "height": 0.985,
+          "build": 1.0,
+          "hair_length": 1.0,
+          "jaw": 1,
+          "eyes": 1,
+          "tilt": 0,
+          "head_size": 1,
+          "sweep": 0,
+          "shoulders": 1,
+          "spacing": 1,
+          "opening": 1,
+          "brow": 1,
+          "maturity": 0,
+          "volume": 1,
+          "wave": 0,
+          "sleeves": 1,
+          "cuffs": 1,
+          "hem": 1,
+          "flare": 1,
+          "hair_colour": "#372634",
+          "eye_colour": "#6b4a2f",
+          "skin_colour": "#db9269",
+          "outfit_colour": "#703b32",
+          "trouser_colour": "#232338",
+          "piece_colour": "#efca73"
+        }
+      }
+    }
+  ],
+  "lines": [],
+  "shots": [
+    {
+      "line": null,
+      "line_start": 0.2,
+      "strength": 0.6,
+      "actions": [],
+      "effects": [
+        "rain"
+      ],
+      "id": "crossing",
+      "visible": [
+        "mira"
+      ],
+      "marks": {
+        "mira": {
+          "x": -0.55,
+          "y": 0,
+          "yaw": -44
+        }
+      },
+      "seconds": 1.5,
+      "camera": "wide_two",
+      "expressions": {
+        "mira": "sad"
+      },
+      "look": "waterlight"
+    },
+    {
+      "line": null,
+      "line_start": 0.2,
+      "strength": 0.6,
+      "actions": [],
+      "effects": [
+        "rain"
+      ],
+      "id": "decision",
+      "visible": [
+        "mira"
+      ],
+      "marks": {
+        "mira": {
+          "x": -0.55,
+          "y": 0,
+          "yaw": -37
+        }
+      },
+      "seconds": 1.5,
+      "camera": "push_in_gentle",
+      "expressions": {
+        "mira": "angry"
+      },
+      "look": "nocturne"
+    },
+    {
+      "line": null,
+      "line_start": 0.2,
+      "strength": 0.6,
+      "actions": [
+        {
+          "who": "mira",
+          "move": "punch_jab",
+          "start": 0.3,
+          "target": "dev"
+        }
+      ],
+      "effects": [
+        "speed_lines",
+        "shake_light"
+      ],
+      "id": "contact",
+      "visible": [
+        "mira",
+        "dev"
+      ],
+      "look": "impact",
+      "seconds": 1.5,
+      "camera": "low_side_track"
+    },
+    {
+      "line": null,
+      "line_start": 0.2,
+      "strength": 0.6,
+      "actions": [],
+      "effects": [],
+      "id": "relief",
+      "visible": [
+        "mira"
+      ],
+      "marks": {
+        "mira": {
+          "x": -0.55,
+          "y": 0,
+          "yaw": 15
+        }
+      },
+      "seconds": 1.5,
+      "camera": "push_in_slow",
+      "expressions": {
+        "mira": "happy"
+      },
+      "look": "jewel"
+    }
+  ],
+  "setting": {
+    "name": "East crossing",
+    "surface": "stone",
+    "sky": "#191b46",
+    "horizon": "#f87958",
+    "ground": "#383954",
+    "sun": -62,
+    "ink": 1,
+    "shade": 0.95,
+    "layers": [
+      {
+        "kind": "moon",
+        "colour": "#ffd894",
+        "x": 2.2,
+        "depth": 22,
+        "base": 2.5,
+        "height": 2.6,
+        "width": 2.6,
+        "span": 0,
+        "count": 1
+      },
+      {
+        "kind": "tower",
+        "colour": "#554382",
+        "x": 0,
+        "depth": 20,
+        "base": 0,
+        "height": 2.8,
+        "width": 1.55,
+        "span": 35,
+        "count": 21
+      },
+      {
+        "kind": "tower",
+        "colour": "#302e5d",
+        "x": 0,
+        "depth": 12,
+        "base": 0,
+        "height": 2.1,
+        "width": 1.62,
+        "span": 26,
+        "count": 14
+      },
+      {
+        "kind": "viaduct",
+        "colour": "#171b33",
+        "x": 0,
+        "depth": 4,
+        "base": 0,
+        "height": 4.25,
+        "width": 17,
+        "span": 0,
+        "count": 1
+      }
+    ]
+  }
+}

@@ -674,3 +674,35 @@ def test_local_ensemble_and_blocking_ui(window, monkeypatch):
     assert restored["shots"][0]["visible"] == [a["id"] for a in cast]
     assert restored["shots"][0]["look"] == "manga"
     assert window.failures == []
+
+
+def test_animation_looks_and_lens_overrides(window):
+    from PySide6.QtGui import QImage
+    from aniforge.app.blocking import Blocking
+
+    project = Store.copy_of(SAMPLES / "afterglow", window.home).project
+    for name in ("impact", "nocturne", "waterlight", "jewel"):
+        assert not QImage(str(ART / f"{name}.jpg")).isNull()
+        assert name in window.pages["Idea"].style.cards
+        for lens in (True, False, None):
+            stage = Blocking(window, project, project["shots"][0])
+            choose(stage.style, name)
+            choose(stage.cinematic, lens)
+            stage.accept()
+            assert stage.result(), stage.problem.text()
+            project = stage.project
+            shot = project["shots"][0]
+            assert shot["look"] == name and shot.get("cinematic") is lens
+            assert ("cinematic" in shot) == (lens is not None)
+
+
+def test_afterglow_opens_as_an_editable_offline_copy(window):
+    menu = window.menuBar().actions()[0].menu()
+    next(action for action in menu.actions() if action.text() == "Open Afterglow").trigger()
+    assert window.store.folder.parent == window.home
+    assert window.store.project["title"] == "Afterglow"
+    assert not window.store.project["lines"]
+    job = window.store.build("final")
+    assert [s["look"] for s in job["shots"]] == ["waterlight", "nocturne", "impact", "jewel"]
+    assert job["frames"] == 144 and job["resolution"] == [1920, 1080]
+    assert not window.failures
