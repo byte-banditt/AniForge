@@ -248,7 +248,7 @@ def ink():
     return material
 
 
-def painted(name, colour, second=None, scale=1.2, brick=None, glow=0.0, far=16.0, light=False):
+def painted(name, colour, second=None, scale=1.2, brick=None, glow=0.0, far=16.0, light=False, wet=False):
     """Scenery: broad brush patches, and fog that grows with the distance."""
     material, nodes, end = _material(name)
     place = nodes.add("NewGeometry").outputs["Position"]
@@ -268,7 +268,21 @@ def painted(name, colour, second=None, scale=1.2, brick=None, glow=0.0, far=16.0
         paint = nodes.mix(nodes.math("GREATER_THAN", lit, .25), nodes.mix(1.0, paint, (.40, .42, .58, 1), "MULTIPLY"), paint)
     away = nodes.math("MULTIPLY", nodes.math("DIVIDE", nodes.add("CameraData").outputs["View Distance"], far), 1 - glow)
     fog = nodes.mix(nodes.math("MINIMUM", away, .92), paint, FOG)
-    nodes.tree.links.new(nodes.add("Emission", fog).outputs[0], end.inputs[0])
+    surface = nodes.add("Emission", fog).outputs[0]
+    if wet:
+        # Broken puddles on hard surfaces catch the real moving silhouettes and platform lights.
+        ripple = nodes.add("TexNoise", nodes.add("VectorMath", place, (3, 16, 1), operation="MULTIPLY").outputs[0])
+        ripple.inputs["Scale"].default_value = 1.8
+        bump = nodes.add("Bump")
+        for key, value in (("Strength", .26), ("Distance", .009), ("Height", ripple.outputs[0])):
+            nodes.set(bump.inputs[key], value)
+        reflected = nodes.add("BsdfAnisotropic")
+        nodes.set(reflected.inputs["Normal"], bump.outputs[0])
+        reflected.inputs["Roughness"].default_value = .12
+        pools = nodes.math("GREATER_THAN", patches.outputs[0], .45)
+        gloss = nodes.math("ADD", .08, nodes.math("MULTIPLY", pools, .49))
+        surface = nodes.add("MixShader", gloss, surface, reflected.outputs[0]).outputs[0]
+    nodes.tree.links.new(surface, end.inputs[0])
     return material
 
 

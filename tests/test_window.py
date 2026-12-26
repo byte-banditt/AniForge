@@ -160,7 +160,7 @@ def test_proposed_change_waits_for_approval(qt, window, monkeypatch):
 def test_idea_to_script(qt, window, monkeypatch):
     film = json.loads((SAMPLES / "last_gate/project.json").read_text(encoding="utf-8"))
     script = {k: film[k] for k in ("title", "characters", "lines", "shots")} | {"style": "retro"}
-    monkeypatch.setattr(director, "write_script", lambda *a: script)
+    monkeypatch.setattr(director, "write_script", lambda *a, **kw: script)
     monkeypatch.setattr(QMessageBox, "question", lambda *a: QMessageBox.StandardButton.Yes)
     window.show_page("Idea")
     page = window.pages["Idea"]
@@ -174,7 +174,7 @@ def test_idea_to_script(qt, window, monkeypatch):
     page.style.cards["pastel"].click()
     assert window.store.project["style"] == "pastel" and window.store.problems() == []
 
-    def fails(*a):
+    def fails(*a, **kw):
         raise director.PlanError(["Give each character a different name."], {k: script[k] for k in ("title", "characters", "lines")})
     monkeypatch.setattr(director, "write_script", fails)
     page.start()
@@ -360,7 +360,7 @@ def test_the_red_button_leads_from_an_idea_to_the_voices(qt, window, monkeypatch
     parts = film["characters"][0]["source"]["parts"]
     script = {"title": film["title"], "shots": film["shots"], "lines": [{**line, "take": None, "takes": []} for line in film["lines"]],
               "characters": [{**c, "description": "A guard", "source": None} for c in film["characters"]]}
-    monkeypatch.setattr(director, "write_script", lambda *a: script)
+    monkeypatch.setattr(director, "write_script", lambda *a, **kw: script)
     monkeypatch.setattr(director, "choose_parts", lambda *a: {"parts": parts, "not_available": []})
     window.new_project()
     window.do_next()
@@ -580,7 +580,8 @@ def test_silent_script_keeps_manual_look_and_resets_on_new_project(qt, window, m
     page = window.pages["Idea"]
     window.show_page("Idea")
     film = window.store.project
-    def write(api, idea, seconds, languages, silent):
+    def write(api, idea, seconds, languages, silent, roles):
+        assert roles[0]['id'] == film['characters'][0]['id']
         assert silent and "Required visual style: pastel" in idea
         return {**film, "style": "manga", "lines": [], "shots": [{**film["shots"][0], "line": None}]}
     monkeypatch.setattr(director, "write_script", write)
@@ -640,3 +641,36 @@ def test_workshop_preview_cancel_apply_and_undo(qt, window, monkeypatch, tmp_pat
     assert window.pages["Idea"].keep_builds.isChecked()
     window.undo_action.trigger()
     assert not window.store.project["characters"]
+
+
+def test_local_ensemble_and_blocking_ui(window, monkeypatch):
+    from PySide6.QtWidgets import QInputDialog
+    from aniforge.app.blocking import Blocking
+    window.new_project()
+    window.show_page("Characters")
+    page = window.pages["Characters"]
+    for name in ("Dawn", "Noon", "Dusk", "Night"):
+        monkeypatch.setattr(QInputDialog, "getText", lambda *args: (name, True))
+        page.add_local()
+    cast = window.store.project["characters"]
+    assert len(cast) == 4 and len(page.cards) == 4
+    shot = window.store.project["shots"][0]
+    assert shot["visible"] == ["actor"]
+    stage = Blocking(page, window.store.project, shot)
+    for fields in stage.fields.values():
+        fields[0].setChecked(True)
+    choose(stage.focus, cast[2]["id"])
+    choose(stage.style, "manga")
+    stage.accept()
+    assert stage.result() and stage.project["shots"][0]["focus_on"] == cast[2]["id"]
+    window.store.apply(stage.project)
+    window.show_page("Idea")
+    idea = window.pages["Idea"]
+    idea.add_role("hi-IN")
+    idea.reorder(cast[-1]["id"])
+    assert len(idea.cast_inputs) == 5
+    restored = Store(window.store.folder).project
+    assert restored["characters"][-2]["id"] == cast[-1]["id"]
+    assert restored["shots"][0]["visible"] == [a["id"] for a in cast]
+    assert restored["shots"][0]["look"] == "manga"
+    assert window.failures == []

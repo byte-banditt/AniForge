@@ -9,7 +9,7 @@ import re
 import random
 import unicodedata
 
-from ..shared import formats
+from ..shared import formats, continuity
 from ..shared.formats import CATALOGUE, full_shot
 from .client import Unfinished
 
@@ -28,7 +28,7 @@ def _menu(group):
 
 LOCATION_RULES = """- setting: design a unique 3D place from the idea. Invent a specific location if unspecified. Compose 4 to 9 complementary layers. NEVER choose a stock location. Mix architecture, nature and distant landmarks. Set base=0 for trees and buildings. Reserve the area behind the face for negative space. Sky is the top of a gradient to horizon. Give the ground a surface and colour. All colours are #rrggbb. Sun is lighting angle in degrees. Ink and shade are line and shadow multipliers around 1.
 - art: choose a custom outline colour, rim light colour, shadow threshold, saturation multiplier, bloom and animation cadence. Hold 1 frame for fluid motion, 2 for traditional animation, 3 for stylised limited animation. Use glow only where appropriate. Design a coherent palette with contrast between actors and background.
-- Camera faces +Y from (0,-5,1.3), actors at the origin. In metres x centres a row left/right, depth is Y, base is elevation. Height and width are for EACH object, count spreads evenly across span. At depth 6 the visible area is roughly 8m wide, 4m high. Include low details behind the actors, layers near 5-8 and far 12-23. For sky discs and clouds use elevated base. Use beams, walls, columns, signs and arches to build structures freely. Use kind=profile to sculpt original silhouettes e.g. intricate spires, alcoves, a vessel, or a fantasy mushroom. Give profile 2 to 12 width fractions .01 to 1 equally spaced from bottom to top, e.g. [.4,.3,.35,1,.84,.05]. Other kinds use profile=[]. Keep important landmarks near x=+/-.19*(depth+5). For sea use a broad water layer. Include the requested landmarks and avoid unrelated clutter. Avoid hiding distant details behind solid walls."""
+- Camera faces +Y from (0,-5,1.3), actors at the origin. In metres x centres a row left/right, depth is Y, base is elevation. Height and width are for EACH object, count spreads evenly across span. At depth 6 the visible area is roughly 8m wide, 4m high. Include low details behind the actors, layers near 5-8 and far 12-23. For sky discs and clouds use elevated base. Use platform for a train station with overhead wires, width 12 to 20, depth 5 to 8. Use beams, walls, columns, signs and arches to build structures freely. Use kind=profile to sculpt original silhouettes e.g. intricate spires, alcoves, a vessel, or a fantasy mushroom. Give profile 2 to 12 width fractions .01 to 1 equally spaced from bottom to top, e.g. [.4,.3,.35,1,.84,.05]. Other kinds use profile=[]. Keep important landmarks near x=+/-.19*(depth+5). For sea use a broad water layer. Include the requested landmarks and avoid unrelated clutter. Avoid hiding distant details behind solid walls."""
 
 WRITER_RULES = f"""You write original anime scenes for the screen in English. Respect the genre, setting and mood in the idea. Answer only in the given JSON format.
 
@@ -39,7 +39,7 @@ WRITER_RULES = f"""You write original anime scenes for the screen in English. Re
 {chr(10).join(f"  - {name}: {style['label']}, {style['look']}" for name, style in CATALOGUE['styles'].items())}
 - characters: give each a fitting Indian first name. Never use names or designs from existing shows, games or films. description is how the character looks. It starts with "A man", "A woman", "A boy" or "A girl", then age, precise hair colour and silhouette, face and jaw shape, eye size and tilt, distinctive clothes and colours. Vary proportions and silhouettes across the cast.
 - If there is combat, they fight with bare hands. No weapons, neither in the lines nor in the looks, because the film cannot show them.
-- lines: in the order they are spoken. who is 1 for the first character and 2 for the second. meaning is the spoken line in English.
+- lines: in the order they are spoken. who is the one-based character number in the supplied cast order. meaning is the spoken line in English.
 - Lines sound like real people under pressure: natural in the requested genre, at most 9 words. Never describe the action.
 - direction is how the line is spoken: {', '.join(CATALOGUE['directions'])}. Use several different ones, and let the scene build up.
 - sound is {' or '.join(CATALOGUE['sounds'])}, only where it helps. Otherwise null."""
@@ -104,7 +104,12 @@ def _name_id(name, taken):
     plain = re.sub(r"[^a-z0-9]+", "_", plain).strip("_")[:24]
     if not formats.is_id(plain):
         plain = "character"
-    return plain if plain not in taken else f"{plain}_{len(taken) + 1}"
+    candidate = plain
+    number = len(taken) + 1
+    while candidate in taken:
+        candidate = f"{plain}_{number}"
+        number += 1
+    return candidate
 
 
 def _shot(raw, shot_id, people, line=None, **more):
@@ -113,7 +118,10 @@ def _shot(raw, shot_id, people, line=None, **more):
     for action in raw["actions"]:
         others = [p for p in people if p != action["who"]]
         attack = CATALOGUE["moves"][action["move"]]["kind"] == "attack"
-        actions.append({"who": action["who"], "move": action["move"], "start": round(action["start"], 2), "target": others[0] if attack and others else None})
+        actions.append({"who": action["who"], "move": action["move"], "start": round(action["start"], 2), "target": action.get("target") or (others[0] if attack and len(others) == 1 else None)})
+    for field in formats.SHOT_FIELDS:
+        if field in raw:
+            more[field] = raw[field]
     return {**formats.SHOT_DEFAULTS, "id": shot_id, "line": line, "camera": raw["camera"], "actions": actions, "effects": list(dict.fromkeys(raw["effects"])),
             "seconds": round(raw["seconds"], 2), "strength": round(raw["strength"], 2), **more}
 
@@ -181,7 +189,7 @@ def frame_gesture(shot):
         shot["camera"] = "pull_back_slow"
 
 
-def write_script(sarvam, idea, max_seconds=30.0, languages=("hi-IN", "mr-IN"), silent=False, roles=None):
+def write_script(sarvam, idea, max_seconds=30.0, languages=("hi-IN", "mr-IN"), silent=False, roles=None, episode=None):
     """Story in English, then the words in one language at a time, then the shots.
 
     Asked for everything at once, 105B mixed up Hindi and Marathi and reused lines.
@@ -196,10 +204,10 @@ def write_script(sarvam, idea, max_seconds=30.0, languages=("hi-IN", "mr-IN"), s
         for index, (person, language) in enumerate(zip(answer["characters"], languages, strict=True)):
             if index in roles:
                 actor = roles[index]
-                characters.append({"id": actor["id"], "name": actor["name"], "description": actor.get("description", ""),
-                                   "source": actor["source"], "language": language, "voice_brief": actor.get("voice_brief") or person.get("voice_brief", "")})
+                characters.append({**actor, "language": language,
+                                   "voice_brief": actor.get("voice_brief") or person.get("voice_brief", "")})
                 continue
-            characters.append({"id": _name_id(person["name"], [c["id"] for c in [*roles.values(), *characters]]), "name": person["name"].strip(),
+            characters.append({"id": _name_id(person["name"], [*(episode or {}).get("series_cast", []), *(c["id"] for c in [*roles.values(), *characters])]), "name": person["name"].strip(),
                                "language": language, "description": _one_person(person["description"]), "voice_brief": person.get("voice_brief", "")})
         for number, line in enumerate(answer["lines"], 1):
             lines.append({"id": f"line_{number:02}", "who": characters[int(line["who"]) - 1]["id"], "direction": line["direction"],
@@ -226,15 +234,19 @@ def write_script(sarvam, idea, max_seconds=30.0, languages=("hi-IN", "mr-IN"), s
         rules += "\nThis is a silent film. Use no speech. Convey the story in physical beats. Return lines=[]."
     story = _ask(sarvam, "story", formats.story_schema(len(languages), fewest, most, studio), [
         {"role": "system", "content": rules},
-        {"role": "user", "content": f"Write {len(languages)} character(s) and {fewest} to {most} lines.\nThe idea:\n{idea}"}], build_story, 2600)
+        {"role": "user", "content": f"Write {len(languages)} character(s) and {fewest} to {most} lines.\nThe idea:\n{idea}"}], build_story, max(2600, 1600 + len(languages) * 230))
     characters, lines = story["characters"], story["lines"]
     if studio:
         story["setting"] = redesign_location(sarvam, f"{idea}\nArt direction: {story['style']}. Story: {story['story']}")
 
     for person in characters:
         own = [line for line in lines if line["who"] == person["id"]]
+        if episode and own:
+            context = continuity.knowledge(episode, person["id"], episode.get("episode", 1) * 100)
+            if context:
+                direct_lines(sarvam, person, own, context)
         if own and person["language"] != "en-IN":
-            words = _translate(sarvam, story, person, own)
+            words = _translate(sarvam, dict(episode or {}, shots=[]), person, own)
             for line in own:
                 line["text"] = words[line["id"]]
 
@@ -263,6 +275,8 @@ def write_script(sarvam, idea, max_seconds=30.0, languages=("hi-IN", "mr-IN"), s
             line = by_id.get(slot)
             more = {"seconds": speaking_seconds(line["text"])} if line else {}
             shots.append(_shot(answer[slot], f"shot_{number:02}", people, line and line["id"], **more))
+            if line and line["who"] not in shots[-1].get("visible", people):
+                problems.append(f"{slot}: keep the speaker visible.")
             if studio and not fighting:
                 frame_gesture(shots[-1])
             if studio and not aura:
@@ -288,13 +302,82 @@ def write_script(sarvam, idea, max_seconds=30.0, languages=("hi-IN", "mr-IN"), s
         listing += f"\nTotal duration at most {max_seconds}s. Start visual gestures at 0. Use about {min(6, max_seconds / len(slots)):.1f}s per silent shot."
     try:
         return _ask(sarvam, "shots", formats.shots_schema(people, slots), [
-            {"role": "system", "content": DIRECTOR_RULES},
+            {"role": "system", "content": DIRECTOR_RULES + "\nFor groups, choose visible actor IDs including all speakers and action participants. Set independent camera focus and explicit attack targets."},
             {"role": "user", "content": f"Idea: {idea}\nStory: {story['story']}\nLocation: {story.get('setting', {}).get('name', '')}\nCharacters: {', '.join(people)}\nPlaces in the film:\n{listing}"}], build_shots, max(2500, len(slots) * 220))
     except PlanError as error:
         raise PlanError(error.problems, error.plan or {**script, "shots": []}) from None
 
 
+def direct_lines(sarvam, person, lines, context):
+    schema = formats._object(**{line["id"]: formats._object(meaning=formats._TEXT, **formats._acting()) for line in lines})
+
+    def build(answer):
+        result = [{**line, **answer[line["id"]], "text": answer[line["id"]]["meaning"]} for line in lines]
+        return result, formats.check_lines(result, [person["id"]])
+
+    result = _ask(sarvam, "performance", schema, [
+        {"role": "system", "content": "Write only this speaker's lines and acting. Use their knowledge and motives. "
+         "A suspicion is uncertain. Lies are intentional. Keep secrets private unless the scene explicitly reveals them. "
+         "Replace any line that assumes hidden knowledge. Keep each under ten words."},
+        {"role": "user", "content": json.dumps(dict(speaker=person["name"], perspective=context,
+            beats={l["id"]: l["meaning"] for l in lines}), ensure_ascii=False)}], build, 250 * len(lines))
+    for line, revision in zip(lines, result):
+        line.update(revision)
+
+
+def track_events(sarvam, project):
+    people = [c["id"] for c in project["characters"]]
+    shots = {s["id"]: s for s in project["shots"]}
+    schema = formats._object(events=formats._list(formats._object(actor=formats._one_of(people),
+        shot=formats._one_of(shots), kind=formats._one_of(continuity.KINDS), topic=formats._TEXT,
+        value=formats._TEXT), 0, max(4, len(shots) * 3)))
+
+    def build(answer):
+        events = [dict(actor=e["actor"], time=continuity.time_of(project, shots[e["shot"]]), kind=e["kind"],
+                       topic=e["topic"], value=e["value"]) for e in answer["events"]]
+        return continuity.propose(project, events), []
+
+    lines = {l["id"]: l for l in project["lines"]}
+    beats = [dict(shot=s["id"], time=continuity.time_of(project, s), visible=formats.visible_ids(s, project["characters"]),
+                  actions=s.get("actions"), exchange=s.get("exchange"), words=lines.get(s.get("line"), {}).get("meaning"),
+                  speaker=lines.get(s.get("line"), {}).get("who")) for s in shots.values()]
+    return _ask(sarvam, "continuity", schema, [
+        {"role": "system", "content": "Suggest only lasting changes evidenced by these scenes. Record memories for witnesses "
+         "individually. Never turn a lie into a fact. Use the same topic for corrections to beliefs. "
+         "For appearance choose left eye patch, right eye patch or both eyes visible. Return no events if uncertain."},
+        {"role": "user", "content": json.dumps(dict(idea=project["idea"], scenes=beats), ensure_ascii=False)}], build, 2200)
+
+
+def dub_actor(sarvam, project, actor_id):
+    """Translate the actor's lines at their story times. Never replace a recording."""
+    person = next(c for c in project["characters"] if c["id"] == actor_id)
+    own = [line for line in project["lines"] if line["who"] == actor_id]
+    if not own:
+        raise ValueError("This actor has no dialogue.")
+    words = ({line["id"]: line["meaning"] for line in own} if person["language"] == "en-IN"
+             else _translate(sarvam, project, person, own))
+    for key, text in words.items():
+        project = change_line(project, key, text=text)
+    return project
+
+
 def _translate(sarvam, story, person, own):
+    # A flashback must never share a prompt with a later scene that reveals a secret.
+    times = {s.get("line"): continuity.time_of(story, s) for s in story.get("shots", [])}
+    batches = {}
+    for line in own:
+        if line["who"] != person["id"]:
+            raise ValueError("Translate only one speaker at a time.")
+        when = times.get(line["id"], story.get("episode", 1) * 100)
+        perspective = continuity.knowledge(story, person["id"], when)
+        batches.setdefault(json.dumps(perspective, ensure_ascii=False), []).append(line)
+    words = {}
+    for context, lines in batches.items():
+        words.update(_translate_batch(sarvam, person, lines, context))
+    return words
+
+
+def _translate_batch(sarvam, person, own, context):
     language = formats.LANGUAGES[person["language"]]
     wanted = [line["id"] for line in own]
 
@@ -305,9 +388,9 @@ def _translate(sarvam, story, person, own):
     listing = "\n".join(f"{line['id']} ({line['direction']}): {line['meaning']}" for line in own)
     return _ask(sarvam, "words", formats.words_schema(wanted, language), [
         {"role": "system", "content": f"You write film dialogue in {language}. Write only {language}, in its native script. Use everyday spoken {language}, "
-         "as a native speaker would say it in that moment. Do not translate word by word. Keep each line at most 9 words. "
+         "as a native speaker would say it in that moment. Preserve lies and uncertainty. Never disclose a secret absent from the line. Keep each line at most 9 words. "
          "Write the complete words of every line. Answer only in the given JSON format."},
-        {"role": "user", "content": f"Scene: {story['story']}\nSpeaker: {person['name']}, {person['description']}\nLines:\n{listing}"}], build, 600)
+        {"role": "user", "content": f"Speaker: {person['name']}\nPrivate perspective: {context}\nLines:\n{listing}"}], build, 600)
 
 
 def redesign_location(sarvam, description):
@@ -376,7 +459,7 @@ def propose_edit(sarvam, project, shot_id, wish):
 
     def build(answer):
         new = {k: answer["line"][k] for k in spoken} if line else None
-        edit = {"summary": answer["summary"], "shot": _shot(answer["shot"], shot_id, people, shot["line"], line_start=shot["line_start"]), "new_line": new if new != spoken else None}
+        edit = {"summary": answer["summary"], "shot": {**shot, **_shot(answer["shot"], shot_id, people, shot["line"], line_start=shot["line_start"])}, "new_line": new if new != spoken else None}
         if edit["shot"] == shot and not edit["new_line"]:
             return edit, ["Nothing has changed. Apply what the user asks to the shot or to its line."]
         after = apply_edit(project, edit)
@@ -386,9 +469,10 @@ def propose_edit(sarvam, project, shot_id, wish):
     now = {k: v for k, v in shot.items() if k not in ("id", "line", "line_start")}
     spoken = {k: line[k] for k in ("direction", "sound", "meaning", "text")} if line else None
     language = next((formats.LANGUAGES[c["language"]] for c in project["characters"] if line and c["id"] == line["who"]), None)
+    perspective = continuity.knowledge(project, line["who"], continuity.time_of(project, shot)) if line else []
     return _ask(sarvam, "edit", formats.edit_schema(people, line is not None), [
         {"role": "system", "content": f"{EDIT_RULES}\n\n{DIRECTOR_RULES}\n\nDirections for a line: {', '.join(CATALOGUE['directions'])}"},
-        {"role": "user", "content": f"Characters: {', '.join(people)}\nThe shot now: {json.dumps(now, ensure_ascii=False)}\n"
+        {"role": "user", "content": f"Speaker perspective only, preserve lies and uncertainties: {json.dumps(perspective, ensure_ascii=False)}\nCharacters: {', '.join(people)}\nThe shot now: {json.dumps(now, ensure_ascii=False)}\n"
          f"Its line now{', spoken by ' + line['who'] if line else ''}: {json.dumps(spoken, ensure_ascii=False)}" + (f" The words must stay in {language}." if language else "") + f"\nThe user asks: {wish}"}], build, 700)
 
 

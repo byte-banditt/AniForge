@@ -334,7 +334,10 @@ def hair_strand(root, way, fall, length, width, bend=0.0, rows=8):
 class Person(Body):
     def __init__(self, character, collection, articulated=False):
         self.articulated = articulated
+        self.light = character.get("simplify", False)
+        self.cinematic = character.get("cinematic", False) or "portrait" in character["source"]["parts"]
         self.parts = parts = character["source"]["parts"]
+        self.fit = parts.get("portrait", {})
         self.id, self.where = character["id"], collection
         # Old projects keep their original strand pattern. A new design carries its own geometry.
         pattern = tuple(parts.get(k) for k in ("hair", "sweep", "wave", "volume", "spacing", "jaw"))
@@ -351,6 +354,8 @@ class Person(Body):
         if self.outfit["skirt"]:
             length, flare = self.outfit["skirt"]
             self.outfit["skirt"] = length * parts.get("hem", 1), flare * parts.get("flare", 1)
+        if self.fit.get("tailored"):
+            self.outfit.update(skirt=None, sleeve=.96, wide=.011)
         self.male, self.shape = parts["body"] == "male", shape
         self.build = parts.get("build", 1.0)
         rest = self._joints(shape)
@@ -363,6 +368,18 @@ class Person(Body):
         self._head()
         self._hair()
         self._pieces()
+        if self.fit:
+            self._portrait_details()
+        if character.get("eye_patch"):
+            side = 1 if character["eye_patch"] == "left" else -1
+            k = self.shape["skull"]
+            centre = self.head_centre + np.array((side * .037, -.098, self.fit.get("eyes_y", -.01))) * k
+            patch = ball(centre, (.032 * k, .009 * k, .026 * k))
+            band = tube(self.head_centre + np.array([(-side * .083, -.038, .034), (0, -.103, .014),
+                                                     (side * .040, -.097, -.008), (side * .085, -.026, -.016)]) * k,
+                        [.0035] * 4, 8)
+            obj = mesh_object(f"{self.id} eye patch", *join([patch, band]), flat("Patch", INK), where=self.where)
+            self.dress(obj, {"head": 1.}, outline=False)
         for feature in parts.get("sculpt", []):
             self._sculpt(feature)
 
@@ -416,6 +433,8 @@ class Person(Body):
         self.colour = colour
         cloth = colour["outfit_colour"]
         trim = tuple(c * .45 + .42 * t for c, t in zip(cloth[:3], (.9, .85, .75))) + (1,)
+        if self.fit.get("tailored"):
+            trim = tint(cloth, 1.1)
         zones = [("cloth", cloth, CLOTH_SHADE, None), ("cloth", trim, CLOTH_SHADE, .013), ("boot", tint(cloth, .34), CLOTH_SHADE, None)]
         if "hem" in self.parts:
             zones.extend([("panel", tint(cloth, .19), CLOTH_SHADE, None),
@@ -491,6 +510,9 @@ class Person(Body):
         u, l, ul, ll = s["upper_arm"], s["lower_arm"], s["upper_leg"], s["lower_leg"]
         span, cuff, wide = np.linalg.norm(elbow - shoulder), o["sleeve"], o["wide"]
         inward = shoulder + (-.045, 0, .012)
+        if self.fit.get("tailored"):
+            inward = shoulder + (-.096, 0, -.014)
+            shoulder = shoulder + (0, 0, -.022)
         path, sizes = [inward], [u[0] * 1.02 * b]
         for f in np.linspace(.04, 1, 22):
             t = f * 2
@@ -515,7 +537,7 @@ class Person(Body):
         leg = [tube(path, sizes), tube([foot + (0, .040, -.034), foot + (0, .018, -.028), foot + (.002, -.045, -.034), toes + (0, .015, .010), toes + (0, -.035, .008), toes + (0, -.055, .004)],
                                        [(.026, .032), (.040, .048), (.042, .042), (.044, .032), (.036, .024), (.018, .014)], 14)]
         half = arm + leg
-        points, faces = melt(join(shapes + half + [mirrored(x) for x in half]), .0105)
+        points, faces = melt(join(shapes + half + [mirrored(x) for x in half]), .016 if self.light else .0105)
         far_arm = [along(points, r[f"{side}UpperArm"], r[f"{side}LowerArm"]) + along(points, r[f"{side}LowerArm"], np.array(r[f"{side}Hand"]) + (np.array(r[f"{side}Hand"]) - r[f"{side}LowerArm"]) * .45) for side in ("left", "right")]
         down_arm = np.full(len(points), -1.0)
         for upper, f, lower, g in far_arm:
@@ -547,6 +569,9 @@ class Person(Body):
                 panel = np.maximum(panel, np.minimum(waist - z, -boot))
             attributes["panel"] = np.minimum(panel, cloth)
             attributes["piping"] = np.minimum(cloth, .008 - abs(sash))
+        if self.fit.get("tailored"):
+            attributes["panel"] = attributes["piping"] = np.full(len(points), -1.)
+            attributes["cloth"] = np.maximum(cloth, neck + .015 - points[:, 2])
         skin = mesh_object(f"{self.id} body", points, faces, self.skin, attributes=attributes, where=self.where)
         self.dress(skin, self.weights(points))
         if o["skirt"]:
@@ -581,8 +606,10 @@ class Person(Body):
             low = max(0, -z)
             jaw = 1 - (.50 if self.male else .58) * low ** (2.0 if self.male else 1.7)
             jaw *= 1 + (self.parts.get("jaw", 1) - 1) * min(1, low * 1.7)
+            if self.fit:
+                jaw *= 1 + .35 * low ** 3
             front = y < 0
-            x = x * .086 * jaw * (1 - .06 * np.where(front, abs(y), 0))
+            x = x * .086 * self.fit.get("width", 1) * jaw * (1 - .06 * np.where(front, abs(y), 0))
             y = np.where(front, y * (.093 - .018 * low), y * (.108 - .060 * low ** .8)) - .012 * low
             z = z * .108 if z > 0 else z * (.118 if self.male else .112)
             points.append(np.stack([x, y, np.full(n, z)], 1))
@@ -593,7 +620,7 @@ class Person(Body):
         faces = [(r * n + i, r * n + (i + 1) % n, (r + 1) * n + (i + 1) % n, (r + 1) * n + i) for r in range(rings - 1) for i in range(n)]
         faces += [tuple(reversed(range(n))), tuple(range((rings - 1) * n, rings * n))]
         self.skull = points
-        ears = [ball((sign * .088 * k, .014 * k, -.012 * k), (.010 * k, .018 * k, .026 * k), 10, 8) for sign in (1, -1)]
+        ears = [ball((sign * .088 * k * self.fit.get("width", 1), .014 * k, -.012 * k), (.010 * k, .018 * k, .026 * k), 10, 8) for sign in (1, -1)]
         shape = join([(points, faces), *ears])
         plain = toon(f"{self.id} face", self.colour["skin_colour"], SKIN_SHADE, .15)
         head = mesh_object(f"{self.id} head", shape[0] + self.head_centre, shape[1], plain, where=self.where)
@@ -647,8 +674,11 @@ class Person(Body):
         k, male = self.shape["skull"], self.male
         calm, goal = np.array(FACES["calm"], float), np.array(FACES[want["face"]], float)
         turn, high, wide, iris, corners, size, down, smile = calm + (goal - calm) * (.45 + .55 * want["strength"])
+        if self.fit:
+            smile *= .38
         wide = max(.03, wide * (1 - want["blink"]))
         w, h, middle, level = (.0205, .0145, .0370, -.010) if male else (.0218, .0210, .0355, -.014)
+        level = self.fit.get("eyes_y", level)
         w *= self.parts.get("eyes", 1)
         h *= self.parts.get("eyes", 1) * self.parts.get("opening", 1)
         middle = min(.072 - w, middle * self.parts.get("spacing", 1))
@@ -684,6 +714,20 @@ class Person(Body):
                     ("pupil", fan(cx, cz + .001, rx * .46 * iris, rz * .52 * iris, squeeze=inside), 4), ("shine", fan(cx - sign * .0042, cz + rz * .46, rx * .30, rz * .24, 12, inside), 5),
                     ("shine", fan(cx + sign * .0040, cz - rz * .45, rx * .15, rz * .12, 10, inside), 5)):
                 out.append((name, place(points[:, 0], points[:, 1]), layer, "fan"))
+            if self.cinematic:
+                # A narrow upper lash and a lower crescent keep the iris readable in close views.
+                arc = np.linspace(-.94, .94, 17)
+                iris_x = cx + arc * rx * iris
+                edge = cz - np.sqrt(1 - arc ** 2) * rz * iris
+                lower_arc = inside(np.stack([iris_x, edge], 1))
+                upper_arc = inside(np.stack([iris_x, edge + .0014], 1))
+                out.append(("line", strip(place(*lower_arc.T), place(*upper_arc.T)), 4, "strip"))
+                for j in range(3):
+                    a = .83 - .13 * j
+                    start = middle + a * w
+                    z = top(np.array([a]))[0]
+                    lash = np.array([(start - .0014, z), (start + .0034, z + .006 - j * .0006), (start + .0007, z)])
+                    out.append(("line", place(*lash.T), 7, "fan"))
             for a, b in ((0, .34), (.34, .67), (.67, 1)):  # short pieces, so the white follows the round face
                 out.append(("white", strip(place(x, upper + (lower - upper) * a), place(x, upper + (lower - upper) * b)), 1, "strip"))
             thick = (.0016 + .0036 * np.clip((u + 1) / 2, 0, 1) ** .8) * (.85 if male else 1.25)
@@ -708,6 +752,8 @@ class Person(Body):
                 line = -.042 - .012 * v
                 out.append(("nose", strip(place(cheek, line), place(cheek - .002 * age, line)), 2, "strip"))
             out.append(("brow", strip(place(bx, arch + full), place(bx, arch - full)), 7, "strip"))
+        if self.fit:
+            out.append(("nose", np.array([(-.004, -.022), (-.009, -.038), (.002, -.041), (.007, -.038), (-.003, -.035)]) * k, 2, "fan"))
         out.append(("nose", np.array([(.0010, -.043), (.0062, -.0445), (.0010, -.0462)]) * k, 1, "fan"))
         sounds = {name: want["mouth"].get(name, 0) for name in MOUTHS}
         total = sum(sounds.values())
@@ -718,6 +764,10 @@ class Person(Body):
         else:
             mw, gap = .72, want.get("gap", 0)
         half, tall, at = .0165 * mw * (.75 + .25 * size), .0230 * gap, -.0700 if male else -.0655
+        if self.fit:
+            at = self.fit["level"]
+            half = self.fit["mouth"] * (.72 + .28 * corners) * mw / .85
+            tall = max(tall, .009 * max(0, corners - .12))
         u = np.linspace(-1, 1, 15)
         curve = at + .0042 * corners * (u ** 2 - .4)
         upper, lower = curve + tall * .30 * (1 - u ** 4), curve - tall * .85 * np.clip(1 - np.abs(u) ** 2.6, 0, 1)
@@ -725,7 +775,7 @@ class Person(Body):
         for a, b in ((0, .34), (.34, .67), (.67, 1)):
             out.append(("mouth", strip(place(u, upper + (lower - upper) * a), place(u, upper + (lower - upper) * b)), 1, "strip"))
         out.append(("tongue", strip(place(u * .72, np.maximum(lower, lower + tall * .32 * (1 - u ** 2))), place(u * .72, lower + tall * .05)), 2, "strip"))
-        teeth = np.maximum(upper - .0040 * min(1, gap * 2.2), lower)
+        teeth = np.maximum(upper - .0040 * min(1, max(gap, tall / .023) * 2.2), lower)
         out.append(("white", strip(place(u * .86, upper), place(u * .86, teeth)), 2, "strip"))
         line = .0011
         out.append(("line", strip(place(u * 1.03, upper + line), place(u * 1.03, upper - line * .3)), 3, "strip"))
@@ -747,7 +797,26 @@ class Person(Body):
         jitter = lambda a: rnd.uniform(-a, a)
         cut = self.parts["hair"]
         volume = self.parts.get("volume", 1)
-        if cut in ("topknot", "twin_buns", "curls"):
+        if self.fit.get("swept"):
+            for i in range(13):
+                t = i / 12
+                a = np.linspace(0, 1, 13)
+                # Comb a bank of curved locks from the part towards the opposite temple.
+                x = -.070 + .032 * t + (.138 - .014 * t) * a
+                z = .048 + .041 * t + (.051 - .017 * t) * np.sin(a * math.pi) - (.014 + .026 * t) * a * a
+                y = -.084 + .093 * t ** 2 + .025 * (a - .26) ** 2
+                path = np.stack([x, y, z], 1) * k
+                sizes = [(.018 * k * (.08 + math.sin(math.pi * u) ** .6), .014 * k * (1 - u * .84)) for u in a]
+                locks.append((tube(path, sizes, 9), np.zeros(len(a) * 9)))
+            for j in range(9):
+                t = j / 8
+                root = np.array((-.065 + t * .107, -.073 + .014 * t, .065 + .009 * math.sin(t * math.pi))) * k
+                locks.append(hair_strand(root, (.66, -.48, .25 + .4 * t), .19, (.023 + .016 * t) * k, .006 * k))
+            for sign in (-1, 1):
+                for a in np.linspace(-.62, .85, 12):
+                    root = np.array((sign * .070 * math.cos(a), .081 * math.sin(a), .067)) * k
+                    locks.append(hair_strand(root, (sign * .22, .12, -.56), .17, (.071 + .010 * math.cos(a * 7)) * k, .013 * k))
+        elif cut in ("topknot", "twin_buns", "curls"):
             if cut == "curls":
                 for row in range(4):
                     count = 16 - row * 3
@@ -806,12 +875,120 @@ class Person(Body):
         points[:, 0] += flex * (points[:, 0] * (volume - 1) + k * (.078 * self.parts.get("sweep", 0)
                               + .025 * self.parts.get("wave", 0) * np.sin(phase)))
         points[:, 2] += flex * (volume - 1) * np.maximum(points[:, 2], 0)
-        jag = .006 * k * np.sign(np.sin(np.arctan2(points[:, 0], -points[:, 1]) * 22))
+        jag = (.002 if self.fit else .006) * k * np.sign(np.sin(np.arctan2(points[:, 0], -points[:, 1]) * 22))
         shine = np.where(points[:, 2] > 0, .0065 * k - abs(points[:, 2] - .070 * k + jag * .8), -1)
         hair = mesh_object(f"{self.id} hair", points + self.head_centre, faces, self.hair, attributes={"shine": shine}, where=self.where)
         hair.visible_shadow = False
         self.dress(hair, {"head": 1.0})
         self.hair_object, self.hair_rest, self.hair_flex = hair, points + self.head_centre, flex[:, None] ** 1.7
+
+    def _portrait_details(self):
+        k = self.shape["skull"]
+        ink = flat(f"{self.id} frames", linear("#232838"))
+        hair = flat(f"{self.id} facial hair", self.colour["hair_colour"])
+
+        def detail(name, shape, material, face=True):
+            points, faces = shape
+            if face:
+                points = points + self.head_centre
+            obj = mesh_object(f"{self.id} {name}", points, faces, material, where=self.where)
+            obj.visible_shadow = False
+            self.dress(obj, {"head": 1.0} if face else self.weights(points), outline=False)
+
+        if self.fit["glasses"]:
+            level = self.fit["eyes_y"] * k
+            middle = self.parts["spacing"] * .037 * k
+            shapes = []
+            for sign in (-1, 1):
+                rim = []
+                for angle in np.linspace(0, 2 * math.pi, 49):
+                    x, z = [math.copysign(abs(v) ** .62, v) for v in (math.cos(angle), math.sin(angle))]
+                    offset = middle + x * .030 * k
+                    rim.append((sign * offset, -.105 * k + offset ** 2 * 3.1, level + (.022 * z + .002 * x) * k))
+                shapes.append(tube(rim, [.0025 * k if z > level + .012 else .00155 * k for _, _, z in rim], 8))
+                shapes.append(tube([rim[0], (sign * .080 * k, -.065 * k, level + .008),
+                                    (sign * .089 * k, .018 * k, level + .009)], [.0028, .0032, .002], 8))
+            bridge = middle - .029 * k
+            shapes.append(tube([(-bridge, -.105 * k, level + .006), (0, -.108 * k, level + .009),
+                                (bridge, -.105 * k, level + .006)], [.0028] * 3, 8))
+            detail("spectacles", join(shapes), ink)
+        if self.fit["beard"]:
+            # Wrap the beard around the actual jaw rings so it stays flush through turns.
+            vertices, faces = [], []
+            for row in range(12):
+                for column in range(25):
+                    angle = math.pi * (column / 24 - .5)
+                    boundary = -.078 + .020 * math.sin(angle) ** 2 + .053 * abs(math.sin(angle)) ** 7
+                    z = -.117 + (boundary + .117) * row / 11
+                    section = self.skull.reshape(34, 40, 3)
+                    pos = np.interp(z * k, section[:, 0, 2], np.arange(34))
+                    lo = min(32, int(pos))
+                    ring = section[lo] + (section[lo + 1] - section[lo]) * (pos - lo)
+                    index = 20 + column * 20 / 24
+                    a = int(index)
+                    v = ring[a % 40] * (1 - index + a) + ring[(a + 1) % 40] * (index - a)
+                    vertices.append(v * (1.035, 1.035, 1.025))
+                    j = len(vertices) - 1
+                    if row and column:
+                        faces.append((j - 26, j - 25, j, j - 1))
+            detail("beard", (np.array(vertices), faces), hair)
+            strokes = []
+            for p in vertices[-25:]:
+                tip = p + (0, .001, self.random.uniform(.0006, .0028))
+                strokes.append(tube([p, tip], [.0019, .0002], 5))
+            detail("stubble", join(strokes), hair)
+        if self.fit["moustache"]:
+            curves = []
+            for sign in (-1, 1):
+                t = np.linspace(0, 1, 16)
+                lip = self.fit["level"] + .012 - .010 * t ** 3
+                pixels = np.stack([sign * (.001 + t * self.fit["mouth"] * 1.05), lip], 1) * k
+                curves.append(tube(self._lay(pixels, 5), (.001 + .003 * np.sin(t * math.pi)).tolist(), 8))
+            detail("moustache", join(curves), hair)
+        if self.fit["tailored"]:
+            rows = np.array(self.shape["torso"])
+            white = toon(f"{self.id} shirt", linear(self.fit["shirt"]))
+            collar = toon(f"{self.id} collar", tint(linear(self.fit["shirt"]), 1.28))
+            lapel = toon(f"{self.id} lapel", tint(self.colour["outfit_colour"], 1.55))
+
+            def panel(name, levels, material, extra):
+                vertices, faces = [], []
+                for r, (drop, left, right) in enumerate(levels):
+                    z = self.shape["neck"] - drop
+                    w, d, y = [np.interp(z, rows[:, 0], col) for col in rows.T[1:]]
+                    for j, x in enumerate(np.linspace(left, right, 9)):
+                        front = y - d * self.build * math.sqrt(max(.05, 1 - (x / (w * self.build)) ** 2))
+                        vertices.append((x, front - extra, z))
+                        n = len(vertices) - 1
+                        if j and r:
+                            faces.append((n - 10, n - 1, n, n - 9))
+                detail(name, (np.array(vertices), faces), material, False)
+
+            panel("shirt", [(0, -.053, .053), (.05, -.068, .068), (.105, -.063, .063),
+                            (.17, -.057, .057), (.25, -.044, .044), (.34, -.025, .025)], white, .009)
+            for sign in (-1, 1):
+                def side(rows):
+                    return [(z, *sorted((sign * a, sign * b))) for z, a, b in rows]
+                panel("lapel", side([(0, .053, .069), (.05, .064, .111), (.079, .061, .093),
+                                     (.088, .060, .119), (.17, .052, .09), (.25, .039, .063), (.34, .019, .030)]), lapel, .014)
+                panel("collar", side([(-.002, .035, .05), (.044, .006, .063), (.082, .048, .059)]), collar, .024)
+            panel("knot", [(.042, -.022, .022), (.052, -.019, .019), (.077, -.013, .013)], self.piece, .03)
+            panel("tie", [(.074, -.014, .014), (.084, -.012, .012),
+                          (.106, -.015, .015), (.17, -.019, .019), (.25, -.025, .025),
+                          (.285, -.026, .026), (.31, -.001, .001)], self.piece, .019)
+
+    def expression_keys(self):
+        """Bake editable facial targets for use outside the AniForge player."""
+        neutral = dict(face="calm", strength=1, mouth={}, blink=0, look=0)
+        self.express(neutral)
+        self.face.shape_key_add(name="Basis")
+        poses = {"Smile": dict(face="smile_soft_eyes"), "Blink": dict(blink=1),
+                 "Look left": dict(look=-1), "Look right": dict(look=1),
+                 **{sound: dict(mouth={sound: 1}) for sound in MOUTHS}}
+        for name, change in poses.items():
+            target = self.face.shape_key_add(name=name, from_mix=False)
+            drawing = [self._lay(points, layer) for _, points, layer, _ in self._draw({**neutral, **change})]
+            target.data.foreach_set("co", (np.concatenate(drawing) + self.head_centre).astype("f").ravel())
 
     def _pieces(self):
         pieces, s, b = self.parts["pieces"], self.shape, self.build

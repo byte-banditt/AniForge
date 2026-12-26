@@ -8,13 +8,16 @@ CONTRACT.md describes what the renderer must do with it.
 """
 
 import argparse
+import ctypes
+import os
 import hashlib
 import json
 import shutil
 import wave
 from pathlib import Path
 
-from .formats import CATALOGUE, DEFAULT_STYLE, FPS, check_project, chosen_take, full_shot, shot_frames
+from . import continuity
+from .formats import CATALOGUE, DEFAULT_STYLE, FPS, check_project, chosen_take, full_shot, shot_frames, visible_ids
 
 MODES = {"still": (640, 360), "preview": (640, 360), "final": (1920, 1080)}
 
@@ -69,19 +72,44 @@ def _copy_in(source, job_dir, kind):
 
 def focus(shot, line, characters):
     """Who the camera looks at: the speaker, else whoever acts first, else everyone."""
+    if shot.get("focus_on"):
+        return [shot["exchange"]["giver"] if shot["focus_on"] == "@letter" else shot["focus_on"]]
     if line:
         return [line["who"]]
+    if shot["camera"] == "pull_back_slow" and "visible" in shot:
+        return [c["id"] for c in characters]
     if shot["actions"]:
         first = min(shot["actions"], key=lambda action: action["start"])
         return [first["who"]] + ([first["target"]] if first.get("target") else [])
     return [character["id"] for character in characters]
 
 
-def build_job(project_dir, job_dir, mode="preview", shots=None):
+def available_mb():
+    if os.name == "nt":
+        class Memory(ctypes.Structure):
+            _fields_ = [("length", ctypes.c_uint32), ("load", ctypes.c_uint32),
+                        ("total", ctypes.c_uint64), ("available", ctypes.c_uint64), ("unused", ctypes.c_uint64 * 5)]
+        status = Memory()
+        status.length = ctypes.sizeof(status)
+        if ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(status)):
+            return status.available // 1048576
+    elif hasattr(os, "sysconf") and "SC_AVPHYS_PAGES" in os.sysconf_names:
+        return os.sysconf("SC_AVPHYS_PAGES") * os.sysconf("SC_PAGE_SIZE") // 1048576
+    return 4096
+
+
+def preview_detail(count, memory):
+    if memory < 384 + 60 * count:
+        return "storyboard"
+    if count >= 8 or memory < 1024 + 250 * count:
+        return "light"
+    return "full"
+
+
+def build_job(project_dir, job_dir, mode="preview", shots=None, *, memory=None):
     project_dir, job_dir = Path(project_dir), Path(job_dir)
     project = load_project(project_dir)
     problems = check_project(project)
-    problems += [f"{c['id']} has not been made or imported yet." for c in project["characters"] if not c.get("source")] if not problems else []
     if problems:
         raise JobError("\n".join(problems))
     if mode not in MODES:
@@ -91,12 +119,24 @@ def build_job(project_dir, job_dir, mode="preview", shots=None):
     if unknown:
         raise JobError(f"Unknown shot(s): {', '.join(sorted(unknown))}")
 
+    required = {i for shot in project["shots"] for i in visible_ids(shot, project["characters"])}
+    missing = [c["id"] for c in project["characters"] if c["id"] in required and not c.get("source")]
+    if missing:
+        raise JobError(f"{', '.join(missing)} has not been made or imported yet.")
+    detail = {}
+    if mode in ("preview", "still"):
+        memory = 4096 if memory is None else memory
+        detail = {s["id"]: preview_detail(len(visible_ids(s, project["characters"])), memory) for s in project["shots"]}
+        if mode == "preview" and any(detail[i] == "storyboard" for i in wanted):
+            mode = "still"
     # Inputs are rebuilt each time. Only out/ holds finished work, and it is kept.
     for kind in ("audio", "mouth", "characters"):
         shutil.rmtree(job_dir / kind, ignore_errors=True)
 
     characters = []
     for character in project["characters"]:
+        if character["id"] not in required:
+            continue
         source = dict(character["source"])
         if source["type"] == "vrm":
             source["file"] = _copy_in(_inside(project_dir, source["file"]), job_dir, "characters")
@@ -105,17 +145,27 @@ def build_job(project_dir, job_dir, mode="preview", shots=None):
     lines = {line["id"]: line for line in project["lines"]}
     style = project.get("style", DEFAULT_STYLE)
     styled = [] if style == DEFAULT_STYLE else [style]  # so films made before there were styles keep their keys
-    styled.extend(design_inputs(project))
+    cast = {c["id"]: c for c in characters}
     job_shots, first_frame = [], 0
     for shot in map(full_shot, project["shots"]):
         line = lines.get(shot["line"])
         take = chosen_take(line) if line else None
         if line and not take and mode != "still":
             raise JobError(f"{line['id']} has no voice yet.")
-        entry = {**shot, "frames": shot_frames(shot), "focus": focus(shot, line, characters),
+        visible = [continuity.actor_for_shot(project, shot, cast[i]) for i in visible_ids(shot, characters)]
+        entry = {**shot, "frames": shot_frames(shot), "focus": focus(shot, line, visible),
                  "direction": line["direction"] if line else None,
                  # Each shot has its own seed, so changing one never moves the rain in another.
                  "seed": int(digest([project["seed"], shot["id"]])[:8], 16)}
+        patches = {c["id"]: c["eye_patch"] for c in visible if "eye_patch" in c}
+        if patches:
+            entry["eye_patches"] = patches
+        if shot.get("cinematic") and {"rain", "rain_slow"}.intersection(shot["effects"]):
+            entry["wet_surface_version"] = 1
+        if shot.get("exchange"):
+            entry["exchange_version"] = 3 if shot.get("cinematic") else 2
+        if line and shot.get("focus_on"):
+            entry["speaker"] = line["who"]
         if take:
             audio, mouth = _inside(project_dir, take["file"]), _inside(project_dir, take["mouth"])
             entry["mouth"] = _copy_in(mouth, job_dir, "mouth")
@@ -123,7 +173,25 @@ def build_job(project_dir, job_dir, mode="preview", shots=None):
         else:
             entry["mouth"] = sound = None
         # The key covers everything that changes the pictures. Same key: the finished frames are reused.
-        entry["key"] = digest([1, mode, MODES[mode], CATALOGUE["version"], characters, entry, *styled])
+        if detail.get(shot["id"], "full") != "full":
+            entry["detail"] = detail[shot["id"]]
+        inputs = design_inputs({**project, "shots": [shot]})
+        def frame_key(candidate):
+            return digest([1, mode, MODES[mode], CATALOGUE["version"], visible, candidate, *styled, *inputs])
+
+        # A change in free RAM alone should not discard finished previews. Prefer full
+        # detail when both exist. A new shot still gets the current hardware budget.
+        if mode == "preview":
+            for level in ("full", "light"):
+                candidate = dict(entry)
+                candidate.pop("detail", None)
+                if level == "light":
+                    candidate["detail"] = level
+                cached = job_dir / "out" / mode / f"{shot['id']}-{frame_key(candidate)[:10]}"
+                if (cached / "done.json").is_file():
+                    entry = candidate
+                    break
+        entry["key"] = frame_key(entry)
         entry.update(first_frame=first_frame, audio=sound, caption=line["text"] if line else None)
         first_frame += entry["frames"]
         job_shots.append(entry)

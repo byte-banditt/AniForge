@@ -4,7 +4,7 @@ from pathlib import Path
 
 from PySide6.QtCore import QSize
 from PySide6.QtGui import QAction, QIcon, QKeySequence
-from PySide6.QtWidgets import (QButtonGroup, QFileDialog, QFrame, QHBoxLayout, QMainWindow, QMessageBox, QProgressBar, QPushButton, QStackedWidget, QVBoxLayout,
+from PySide6.QtWidgets import (QButtonGroup, QInputDialog, QFileDialog, QFrame, QHBoxLayout, QMainWindow, QMessageBox, QProgressBar, QPushButton, QStackedWidget, QVBoxLayout,
                                QWidget)
 
 from .. import config
@@ -13,7 +13,9 @@ from ..sarvam.client import Sarvam
 from ..sarvam.voices import Flash, load_voice_model
 from ..shared.formats import LANGUAGES
 from ..shared import formats
-from .blender import Blender
+from ..shared.job import available_mb
+from . import series
+from .blender import Blender, BlenderError
 from .captions import draw_captions
 from .characters import CharactersPage
 from .export import ExportPage
@@ -117,6 +119,9 @@ class Window(QMainWindow):
         file, edit = self.menuBar().addMenu("File"), self.menuBar().addMenu("Edit")
         action(file, "New project", self.new_project, QKeySequence.StandardKey.New)
         action(file, "Open project...", self.open_dialog, QKeySequence.StandardKey.Open)
+        action(file, "Approve episode version…", self.approve_episode)
+        action(file, "Open approved version as draft…", lambda: self.from_series(False))
+        action(file, "New episode from series…", lambda: self.from_series(True))
         self.recent_menu = file.addMenu("Open recent")
         self.recent_menu.aboutToShow.connect(self.fill_recent)
         file.addSeparator()
@@ -145,6 +150,36 @@ class Window(QMainWindow):
             self.recent_menu.addAction(title, lambda folder=folder: self.open_store(lambda: Store(folder))).setToolTip(str(folder))
         if self.recent_menu.isEmpty():
             self.recent_menu.addAction("No other projects yet").setEnabled(False)
+
+    def approve_episode(self):
+        if self.worker.busy:
+            return self.say_busy()
+        self.keep()
+        if QMessageBox.question(self, "Approve episode", "Save the current cast, designs, voices and approved history as a new local version? Pending suggestions are excluded.") != QMessageBox.StandardButton.Yes:
+            return
+        try:
+            snapshot = series.approve(self.home, self.store)
+        except (ValueError, OSError, series.sqlite3.Error) as error:
+            return self.fail(error)
+        self.refresh()
+        message = f"Episode {snapshot['episode']} saved as series version {snapshot['revision']}."
+        if snapshot.get("review_shots"):
+            message += " Review later shots for continuity — " + ", ".join(snapshot["review_shots"])
+        self.say(message)
+
+    def from_series(self, sequel):
+        if self.worker.busy:
+            return self.say_busy()
+        try:
+            records = series.versions(self.home)
+            if not records:
+                return self.say("Approve an episode first to start a local series.")
+            choices = {f"{title} · {s[:8]} · Episode {e} · v{r}": (s, r) for s, r, e, title in records}
+            choice, ok = QInputDialog.getItem(self, "Local series", "Approved episode", list(choices), 0, False)
+            if ok:
+                self.open_store(lambda: series.open_version(self.home, *choices[choice], sequel=sequel))
+        except (OSError, series.sqlite3.Error) as error:
+            self.fail(error)
 
     def open_example(self):
         """Our own film, as a copy. It opens without a key."""
@@ -229,15 +264,28 @@ class Window(QMainWindow):
         store, blender, project = self.store, self.blender(), self.store.project
 
         def task(tell):
-            job = store.build(mode, shots)
+            job = store.build(mode, shots, memory=available_mb())
             draw_captions(job, store.job_folder)
-            blender.run(store.job_folder, on_event=lambda e: tell(lambda e: event(e, job), e))
+            try:
+                blender.run(store.job_folder, on_event=lambda e: tell(lambda e: event(e, job), e))
+            except BlenderError as error:
+                if mode == "final":
+                    saved = " The previous final is still available." if store.film("final") else ""
+                    raise BlenderError(f"Final render failed.{saved} {error}") from error
+                if job["mode"] != "preview" or not any(word in str(error).lower() for word in ("memory", "allocation", "vram")):
+                    raise
+                job = store.build("still", shots, memory=0)
+                blender.run(store.job_folder)
             return job
 
         def finished(job):
             store.remember_made(project, job)
             always()
-            done()
+            if mode == "preview" and job["mode"] == "still":
+                self.show_page("Shots")
+                self.say("Low memory. Showing storyboard stills with the complete cast.")
+            else:
+                done()
             self.refresh()
 
         if not self.run(text, task, finished, always, blender.stop):

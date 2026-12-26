@@ -32,7 +32,7 @@ Then open **Settings** in the app, save your API key and check that Blender was 
 
 The bar at the bottom always says what comes next. Its burning yellow button does it, whatever screen is open. So you can press only that button from an idea to a finished preview, and use the four screens to change things.
 
-1. **Idea.** Describe the genre, mood, clothing, location and lighting. Let the director pick a base look or click a look to keep it. For one actor, choose **No second character**. **Silent film** tells the story through action without speech requests. Use **Redesign location** to change the set while keeping the cast and script.
+1. **Idea.** Describe the genre, mood, clothing, location and lighting. Let the director pick a base look or click a look to keep it. Use **Add role** or **Omit** to set the cast for the next script. **Move up** reorders recurring actors and keeps their existing shot positions. **Silent film** tells the story through action without speech requests. Use **Redesign location** to change the set while keeping the cast and script.
 2. **Characters.** Make a character from its description, then change it by hand. Or import a `.vrm` file whose licence allows it. Use **Voice direction** to describe delivery. **Listen** casts the role and records its first line.
 3. **Shots.** Change words, direction, camera, moves and effects. You can also ask for a change, such as "make this shot angrier". You see it before it is applied. For feedback on a current render, choose **Review still** and confirm the picture. You can copy a suggestion into the change field, then use **Propose** to see the edit.
 4. **Export.** Render a fast preview, then the final 1080p video. You see the pictures while Blender draws them. Watch the film here and save it where you want.
@@ -52,6 +52,16 @@ If your system is set to show less motion, the app does not move by itself.
 
 This workshop supports nonhuman silhouettes. It uses rigid skinning, up to 24 bones and 48 geometry instructions with optional mirrored copies. The model can specify individual vertices, triangles, curved sweeps, boxes and ellipsoids. Each actor still needs a body and a head. Single-image interpretation can miss depth, occluded details, clothing, joints and topology. Motion is adapted from the existing action set. A gesture may have no matching limb and detailed finger, leg contact and facial animation are limited. The regular maker and VRM imports remain available.
 
+## Recurring casts and episodes
+
+* On **Characters**, **Add editable actor locally** starts a maker rig without a model call. **Fit portrait locally** uses a near-frontal reference, 15 clicks and feature choices. Follow the landmarks from the viewer’s left, then sample the indicated colours. The file stays on this machine. A local fit replaces the current look and description. Undo restores them. Use **Save Blender rig** for the armature, facial shape keys and separate accessories. Unseen surfaces are inferred. For a nonhuman actor use the separate text or image workshop.
+* On **Shots**, open **Cast, positions and camera**. Choose visible actors, marks in metres, facing in degrees, sightlines, expressions, look and camera subject. For the letter exchange, place two actors facing one another about 1 m apart, then choose the giver and receiver. Choose **Letter** for an insert. Use **Lens depth of field** for closer linework and wet reflections on rainy hard surfaces at full detail. An actor needs to be visible to speak or act.
+* Set story time in that dialog. It defaults to 100 times the episode number plus the zero-based shot index. Set a smaller value for a flashback. In **Story continuity**, propose a change or ask the model for suggestions. Keep the same topic and kind when correcting a belief. **Accept selected** includes it for review. **Reject selected** withdraws it. Rewriting the scene clears outdated proposals. The maker can display left and right eye patches. More complex physical changes still need design work.
+* **File → Approve episode version** snapshots designs, actors, casting, recordings, imported models and accepted history. Autosave only updates a working draft. **Open approved version as draft** makes a fresh copy. **New episode from series** continues the latest approved version. **Recall series actor** on Idea restores someone omitted from the current cast. Keep the project folders and the hidden `.studio` directory together in backups. The local library is private to the filesystem user and is not encrypted separately.
+* On **Characters**, choose the language and use **Translate lines** to dub from saved English meanings. Check text on Shots before recording. AI chooses the initial voice on first synthesis. When the selected model or language cannot use a saved speaker, listen to a suggested replacement and approve or reject it. Earlier takes are playable on Shots. Changes to casting apply to future recordings. Model suggestions, translation, auditions and voice creation use credits.
+* On **Shots**, **Save technique** approves a private recipe. **Use technique** maps its roles onto another cast. It can include numeric tailoring for the first role. The recipe excludes dialogue, names, files and story history. Applying it makes an editable copy.
+* **Export** keeps previews and 1080p finals separate. Available RAM and cast size determine detail for uncached previews. A storyboard samples a frame per shot under high pressure. Even a still needs enough memory to load all visible rigs. A failed render leaves the last completed movie on disk.
+
 ## Sarvam models
 
 | Model | Job |
@@ -68,7 +78,7 @@ The 700-credit local limit covers priced requests. Public installs use Flash. Pr
 
 ## Privacy and safety
 
-- Sent to Sarvam: your recordings, ideas, scripts, character descriptions, and the made voices when their words are checked.
+- Online requests can send recordings, ideas, scripts, character descriptions and generated voices for verification to Sarvam. Writing, editing and dubbing can include the current speaker’s private story perspective. Event suggestions send the idea and scene beats. Local portrait fitting, library storage and rendering do not require these calls.
 - Workshop runs send the confirmed brief and optional reference to GLM. Each visual review sends a sheet of views, including the reference when supplied. DeepSeek gets text and construction data. Images are reduced to at most 768 pixels per side and re-encoded without the original metadata. The project stores the chosen plan and portrait without the reference file. A stop cannot reverse requests already sent.
 - Blender files, textures, videos and project files stay local. **Review still** sends the single confirmed image to GLM. The app copies the pixels into a new PNG up to 768 pixels per side and omits the project text, file path, audio and original metadata. You can cancel before upload.
 - All voices are AI-generated.
@@ -81,7 +91,7 @@ The six starting looks support per-film ink and rim colours, lighting, shadows, 
 
 For example, try a solo harbour dance in bright colours with auburn curls, teal jacket, yellow trousers and a goodbye wave. Then try a moonlit manga mystery with a pale bob, long dark coat, faceted ice and a startled reaction. Use **Silent film** for both.
 
-The current renderer supports one location per project and up to two characters. The regular humanoid maker builds from rigged foundations and bounded shapes. Hair, garments and gestures have a finite set of starting forms. It can miss details or produce intersecting geometry. Casting uses available speaker IDs with directed delivery.
+The renderer uses one location per project. Cast size has no fixed application limit. Available memory, scene complexity and provider context windows constrain practical size. The regular humanoid maker builds from rigged foundations and bounded shapes. Hair, garments and gestures have a finite set of starting forms. It can miss details or produce intersecting geometry. Casting uses available speaker IDs with directed delivery.
 
 ## For developers
 

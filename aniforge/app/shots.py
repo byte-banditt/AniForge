@@ -15,6 +15,9 @@ from .idea import SpeakButton
 from .scene import Theatre
 from .steps import in_words
 from .timeline import Timeline, clips
+from .blocking import Blocking
+from .story import Story
+from . import techniques
 from .ui import ICONS, Page, Panel, TextBox, button, choose, combo, form, label, row, set_slider, slider
 
 INSPECTOR = 424  # width of the fields beside the picture
@@ -140,6 +143,8 @@ class ShotsPage(Page):
         self.takes.setSpacing(6)
         self.line_panel.add(row(self.make))
         self.line_panel.box.addLayout(self.takes)
+        self.archived = QVBoxLayout()
+        self.line_panel.box.addLayout(self.archived)
         self.too_long = label("", "warning")
         self.lengthen = button("Make the shot longer", self.make_longer)
         self.line_panel.add(self.too_long, row(self.lengthen))
@@ -192,6 +197,8 @@ class ShotsPage(Page):
 
     def _picture_panel(self):
         panel = Panel("Picture")
+        panel.add(row(button("Save technique…", lambda: techniques.library(self, True)),
+                      button("Use technique…", lambda: techniques.library(self, False))))
         self.camera = combo(names("cameras"), self.push_shot)
         self.seconds = spin(formats.MIN_SHOT, formats.MAX_SHOT, self.push_shot)
         self.line_start = spin(0, formats.MAX_SHOT, self.push_shot)
@@ -204,7 +211,7 @@ class ShotsPage(Page):
         self.strength.setToolTip("How strongly the line is acted")
         self.start_row = (fields, self.line_start)
         panel.box.addLayout(fields)
-        panel.add(label("Action", "heading"))
+        panel.add(button("Story continuity…", self.story), button("Cast, positions and camera…", self.blocking), label("Action", "heading"))
         self.actions = QVBoxLayout()
         self.actions.setSpacing(6)
         panel.box.addLayout(self.actions)
@@ -277,16 +284,28 @@ class ShotsPage(Page):
         project["shots"] = [{**s, "camera": new["camera"], "effects": effects} if s["id"] == self.selected else s for s in project["shots"]]
         self.after(self.app.store.apply(project))
 
+    def story(self):
+        self.commit()
+        Story(self).exec()
+        self.app.refresh()
+
+    def blocking(self):
+        self.commit()
+        dialog = Blocking(self, self.app.store.project, self.shot)
+        if dialog.exec():
+            self.after(self.app.store.apply(dialog.project))
+
     def add_action(self):
-        people = [c["id"] for c in self.app.store.project["characters"]]
+        people = formats.visible_ids(self.shot, self.app.store.project["characters"])
         self.after(self.app.store.change_shot(self.selected, actions=[*self.shot["actions"], {"who": people[0], "move": "guard", "start": 0, "target": None}]))
 
     def change_action(self, number, **values):
         actions = [dict(a) for a in self.shot["actions"]]
         actions[number].update(values)
-        others = [c["id"] for c in self.app.store.project["characters"] if c["id"] != actions[number]["who"]]
+        others = [i for i in formats.visible_ids(self.shot, self.app.store.project["characters"]) if i != actions[number]["who"]]
         attack = CATALOGUE["moves"].get(actions[number]["move"], {}).get("kind") == "attack"
-        actions[number]["target"] = others[0] if attack and others else None
+        if actions[number].get("target") not in others or not attack:
+            actions[number]["target"] = others[0] if attack and others else None
         self.after(self.app.store.change_shot(self.selected, actions=actions))
 
     def move_action(self, number, start):
@@ -512,7 +531,7 @@ class ShotsPage(Page):
 
     def _fill_actions(self, shot, project):
         _clear(self.actions)
-        people = [(c["id"], c["name"]) for c in project["characters"]]
+        people = [(c["id"], c["name"]) for c in project["characters"] if c["id"] in formats.visible_ids(shot, project["characters"])]
         for number, action in enumerate(shot["actions"]):
             who = combo(people)
             choose(who, action["who"])
@@ -530,9 +549,15 @@ class ShotsPage(Page):
             remove.setAccessibleName(f"Remove action {number + 1}")
             remove.setFixedWidth(36)
             self.actions.addWidget(row(who, move, start, remove, stretch=move))
+            if CATALOGUE["moves"].get(action["move"], {}).get("kind") == "attack":
+                partner = combo([(i, name) for i, name in people if i != action["who"]])
+                choose(partner, action.get("target"))
+                partner.activated.connect(lambda _, n=number, w=partner: self.change_action(n, target=w.currentData()))
+                self.actions.addWidget(row(label("Target"), partner, stretch=partner))
 
     def _fill_takes(self, line):
         _clear(self.takes)
+        _clear(self.archived)
         current = [t for t in line.get("takes", []) if t.get("said", said(line)) == said(line)]
         for number, take in enumerate(current, 1):
             check = take.get("check") or {}
@@ -542,6 +567,9 @@ class ShotsPage(Page):
             use = button("In use" if used else "Use this", lambda t=take: self.after(self.app.store.use_take(line["id"], t["id"])))
             use.setEnabled(not used)
             self.takes.addWidget(row(button("Play", lambda t=take: self.play(t)), text, use, stretch=text))
+        for take in [*line.get("previous_takes", []), *(t for t in line.get("takes", []) if t not in current)]:
+            language = take.get("cast", {}).get("language", "")
+            self.archived.addWidget(button(f"Play earlier recording · {language} · {take['id']}", lambda t=take: self.play(t)))
         self.make.setText("Make a new version" if current else "Make the voice")
         short = next((need for shot, _, need in formats.check_speech_fits(self.app.store.project) if shot == self.selected), None)
         self.too_long.setVisible(short is not None)

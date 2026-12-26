@@ -74,7 +74,52 @@ def sky_gradient(where, horizon=(.115, .155, .255, 1), zenith=(.022, .030, .070,
     sky_dome.visible_shadow = False
 
 
-def location(where, plan):
+def platform(where, x, y, width, colour):
+    """A commuter train, glazed waiting area and overhead catenary in separate depth planes."""
+    from people import join, tube
+    steel, glass = linear("#263347"), linear("#50748a")
+    cream, warm = linear("#e1d9b8"), linear("#ffce77")
+    groups = {tone: [] for tone in (steel, glass, cream, warm, colour)}
+    def beam(tone, centre, size):
+        groups[tone].append(box(centre, size))
+    width = max(4, width)
+    beam(steel, (x, y, 1.26), (width, 1.5, 2.46))
+    for z, h, tone in ((.40, .50, colour), (.73, .12, warm), (.93, .27, cream), (2.19, .22, cream), (2.39, .16, colour)):
+        beam(tone, (x, y - .77, z), (width, .09, h))
+    for i in range(int(width / 1.22)):
+        centre = x - width / 2 + i * 1.22 + .61
+        if i % 4 == 1:
+            for sign in (-1, 1):
+                door = centre + sign * .264
+                beam(steel, (door, y - .83, 1.33), (.52, .07, 2.12))
+                beam(cream, (door, y - .88, 1.33), (.475, .04, 2.07))
+                beam(glass, (door, y - .91, 1.57), (.37, .04, .77))
+                beam(colour, (door, y - .91, .72), (.48, .03, .15))
+        else:
+            beam(glass, (centre, y - .80, 1.57), (1.08, .04, .86))
+            beam(steel, (centre, y - .83, 1.8), (1.1, .03, .038))
+            beam(cream, (centre, y - .82, 1.95), (1.04, .03, .022))
+            for sign in (-1, 1):
+                beam(warm, (centre + .29 * sign, y - .84, 1.9), (.38, .02, .023))
+    for z in (3.2, 3.5, 4.2):
+        path = [(x + t * width / 2, y - 1.1, z + .34 * t * t) for t in np.linspace(-1, 1, 30)]
+        groups[steel].append(tube(path, [.012] * len(path), 5))
+    for x0 in np.arange(x - width / 2, x + width / 2, 4.3):
+        beam(steel, (x0, y - 1.25, 2.4), (.09, .10, 4.8))
+        beam(steel, (x0, y - 1.25, 3.86), (1.4, .10, .07))
+        for sign in (-1, 1):
+            beam(steel, (x0 + .63 * sign, y - 1.25, 3.6), (.032, .05, .57))
+    for offset, width_mark in ((1.65, .07), (1.98, .22)):
+        beam(warm, (x, y - offset, .005), (width, width_mark, .007))
+    for n in range(int(width / .25)):
+        beam(steel, (x - width / 2 + .25 * n, y - 1.98, .011), (.016, .22, .006))
+    for tone, shapes in groups.items():
+        if shapes:
+            material = glow("Platform lights", tone, 1.6) if tone == warm else toon("Platform", tone)
+            mesh_object("Platform", *join(shapes), material, smooth=False, where=where)
+
+
+def location(where, plan, wet=False):
     """Build a set from rows in world space. Batch meshes by layer so detail costs few draw calls."""
     from people import ball, join, tube
 
@@ -83,7 +128,7 @@ def location(where, plan):
     surface = plan["surface"]
     tile = {"wood": (3, .19), "metal": (1.75, 1.2), "stone": (1.12, .68)}.get(surface)
     floor = painted(surface, ground, scale={"grass": 4, "water": 1.6, "sand": .45, "snow": .25}.get(surface, 1),
-                    brick=(*tile, (0, 0, 0)) if tile else None, light=True, far=55)
+                    brick=(*tile, (0, 0, 0)) if tile else None, light=True, far=55, wet=wet)
     mesh_object("ground", [(-32, -25, 0), (32, -25, 0), (32, 32, 0), (-32, 32, 0)], [(0, 1, 2, 3)], floor, where=where)
     rng = random.Random(plan["name"])
     skyline = any(layer["kind"] in ("sun", "moon") for layer in plan["layers"])
@@ -95,6 +140,9 @@ def location(where, plan):
             x = layer["x"] + (i / (count - 1) - .5) * layer["span"] if count > 1 else layer["x"]
             y, z, w, h = (layer[k] for k in ("depth", "base", "width", "height"))
             # Keep the centre of elevated details inside the camera frustum. Root trees and buildings.
+            if kind == "platform":
+                platform(where, x, y, w, colour)
+                continue
             if kind == "sailboat" and abs(x) < .6 * w:
                 x = -.11 * (y + 4) if x < 0 else .11 * (y + 4)
             if kind in ("sun", "moon", "cloud", "stars", "sign", "lantern"):
@@ -269,13 +317,15 @@ def camera_plan(kind, people, focus, length, moment, directed=False):
     moment: when something happens (the line starts, a hit lands), for the snap zoom.
     """
     who = people[focus[0]]
-    other = next((p for name, p in people.items() if name != focus[0]), None)
+    other = people[focus[1]] if len(focus) > 1 else next((p for name, p in people.items() if name != focus[0]), None)
     beside, size = Vector((0, -1, 0)), who.size
 
     def front(t, far, turn, height, fov, drop, follow=False):
         """Three quarters from the front, `far` metres from the face."""
         at = who.head(t) if follow else who.still(t)
         way = who.ahead * math.cos(math.radians(turn)) + beside * math.sin(math.radians(turn))
+        if directed and abs(who.ahead.y) > .01:
+            way = (who.ahead * .52 + beside * .48).normalized()
         return at + way * far * size + Vector((0, 0, height)), at - Vector((0, 0, drop)), fov
 
     def wide(t, height, aim, room):
@@ -284,6 +334,10 @@ def camera_plan(kind, people, focus, length, moment, directed=False):
         middle, broad = (min(across) + max(across)) / 2, max(across) - min(across)
         if directed:
             height, aim = 1.65, 1.05
+        if len(people) > 2 or any(p.place.y for p in people.values()):
+            near = min(p.root(t).y for p in people.values())
+            far = max(6.6, (broad + 1.6) * 1.45)
+            return Vector((middle, near - far, 1.75)), Vector((middle, near, 1.02)), 40
         return Vector((middle, -min(7.6, max(6.45 if directed else 3.6, (broad + room) * 1.42)), height)), Vector((middle, 0, aim)), 40
 
     f = lambda t: t / length
@@ -311,6 +365,12 @@ def camera_plan(kind, people, focus, length, moment, directed=False):
         return lambda t: front(t, 1.55 - .55 * f(t), 32, .02, 36, .09 - .04 * f(t))
     if kind == "push_in_gentle":
         return lambda t: front(t, 1.55 - .16 * f(t), 32, .02, 36, .09 - .02 * f(t))
+    if kind == "pull_back_slow" and directed and len(people) > 1 and len(focus) > 1:
+        def retreat(t):
+            at, target, angle = wide(t, 1.5, 1.12, 1.45)
+            ease = f(t) ** 2 * (3 - 2 * f(t))
+            return target.lerp(at, .56 + .49 * ease), target + Vector((0, 0, .28 * (1 - ease))), angle
+        return retreat
     if kind == "pull_back_slow":
         return lambda t: front(t, 1.35 + .75 * f(t), 34, .06 + .10 * f(t), 38, .06 + .16 * f(t), follow=True)
     if kind == "snap_zoom":

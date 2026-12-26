@@ -5,14 +5,14 @@ import shutil
 from PySide6.QtCore import Qt, QUrl
 from PySide6.QtGui import QColor
 from PySide6.QtMultimedia import QAudioOutput, QMediaPlayer
-from PySide6.QtWidgets import QCheckBox, QColorDialog, QFileDialog, QGridLayout, QHBoxLayout, QLineEdit, QMessageBox, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QCheckBox, QColorDialog, QFileDialog, QGridLayout, QHBoxLayout, QInputDialog, QLineEdit, QMessageBox, QVBoxLayout, QWidget
 
 from ..config import write_json
 from ..sarvam import director
 from ..shared.formats import CATALOGUE, DEFAULT_STYLE, LANGUAGES, chosen_take
 from ..shared.job import design_inputs, digest
-from ..voice.takes import casting_key, make_take
-from . import vrm, workshop
+from ..voice.takes import audition, saved_voice, resolve_sample, make_take
+from . import vrm, workshop, portrait
 from .scene import Poster, colour_of
 from .steps import without_look
 from .ui import Page, Panel, TextBox, button, choose, combo, form, label, offer, row, set_slider, slider
@@ -55,9 +55,15 @@ class Card(Panel):
         self.try_voice = button("Listen", self.listen, tip="Speaks the first line of this character")
         who, speech = form(), form()
         who.addRow("Name", self.name)
-        speech.addRow("Language", self.language)
+        self.dub = button("Translate lines · uses credits", self.translate)
+        speech.addRow("Language", row(self.language, self.dub, stretch=self.language))
         speech.addRow("Voice direction", row(self.voice, self.try_voice, stretch=self.voice))
         speech.addRow("", self.casting)
+        self.audition = button("Suggest replacement · uses credits", self.sample)
+        self.review_voice = row(button("Play sample", self.play_sample), button("Approve", lambda: self.decide(True)),
+                                button("Reject", lambda: self.decide(False)))
+        speech.addRow("", self.audition)
+        speech.addRow("", self.review_voice)
         self.description = TextBox(76, "A young guard with short silver hair, red scarf, serious eyes.")
         self.description.setAccessibleName("Description of the character")
         self.description.left.connect(lambda: self.change(description=self.description.toPlainText().strip()))
@@ -69,7 +75,7 @@ class Card(Panel):
         self.redraw_row = row(self.redraw)
         self.add(self.redraw_row)
         self.box.addLayout(who)
-        self.add(label("Look", "heading"), self.description, row(self.build, self.export), row(self.choose, self.load), self.missing, label("Voice", "heading"))
+        self.add(label("Look", "heading"), self.description, row(self.build, self.export), button("Fit portrait locally…", lambda: portrait.choose_portrait(self)), row(self.choose, self.load), self.missing, label("Voice", "heading"))
         self.box.addLayout(speech)
 
         self.imported = label()
@@ -123,10 +129,56 @@ class Card(Panel):
         if colour.isValid():
             self.set_parts({**parts, name: colour.name()})
 
+    def translate(self):
+        store = self.app.store
+        project, key = store.project, self.id
+        if QMessageBox.question(self, "Translate this actor’s lines?",
+                "Use the saved English meanings and this speaker’s story context? "
+                "This replaces their dialogue text. Earlier recordings remain playable.") != QMessageBox.StandardButton.Yes:
+            return
+
+        def done(updated):
+            if self.app.store is not store or store.project is not project:
+                return self.app.say("Project changed. Translation discarded.")
+            store.apply(updated)
+            self.app.refresh()
+            self.app.say("Review the translation on Shots before making new recordings.")
+
+        self.app.run("Translating dialogue", lambda tell: director.dub_actor(self.app.sarvam(), project, key), done)
+
     def direct_voice(self):
         brief = self.voice.text().strip()
         if brief != self.character.get("voice_brief", ""):
             self.change(voice_brief=brief, voices={})
+
+    def sample(self):
+        self.direct_voice()
+        actor, store = self.character, self.app.store
+        folder = store.place()
+
+        def done(sample):
+            if self.app.store is not store or self.character != actor:
+                return self.app.say("Casting changed. Sample discarded.")
+            self.change(audition=sample)
+            self.play_sample()
+
+        self.app.run("Making a replacement sample", lambda tell: audition(self.app.sarvam(), folder, actor), done)
+
+    def play_sample(self):
+        from ..shared.job import _inside
+        try:
+            self.page.play(_inside(self.app.store.place(), self.character["audition"]["file"]))
+        except ValueError as error:
+            self.app.fail(error)
+
+    def decide(self, accept):
+        actor, project = self.character, self.app.store.project
+        try:
+            updated = resolve_sample(actor, actor["audition"], accept, self.app.voice_model())
+        except ValueError as error:
+            return self.app.fail(error)
+        self.app.store.apply(dict(project, characters=[updated if c["id"] == self.id else c for c in project["characters"]]))
+        self.app.refresh()
 
     def ask(self):
         text = self.description.toPlainText().strip()
@@ -212,9 +264,16 @@ class Card(Panel):
         model = self.app.voice_model()
         if not self.voice.hasFocus():
             self.voice.setText(character.get("voice_brief", ""))
-        cast = character.get("cast", {})
-        cast_now = cast.get("key") == casting_key(character, model.name)
-        self.casting.setText("Voice cast for this character" if cast_now else
+        cast = saved_voice(character, model.name)
+        cast_now = bool(cast and cast["speaker"] in model.voices.get(spoken, []))
+        pending = character.get("audition")
+        self.review_voice.setVisible(bool(pending))
+        self.audition.setVisible(bool(character.get("cast") or cast) and not pending)
+        self.dub.setEnabled(not self.app.worker.busy and any(l["who"] == self.id for l in self.app.store.project["lines"]))
+        self.audition.setEnabled(not self.app.worker.busy)
+        self.casting.setText(f"Review sample · {pending['cast']['speaker']}" if pending else
+                             f"Cast · {cast['speaker']}" if cast_now else
+                             "Approve a replacement sample for this language." if cast or character.get("cast") else
                              "The director casts this role when you make the first line." if model.voices.get(spoken) else
                              "No voice for this language yet")
         if not self.description.hasFocus():
@@ -222,7 +281,7 @@ class Card(Panel):
         lost = self.page.missing.get(self.id, [])
         self.missing.setText("You can go on. The app has no parts for this, so it is left out: " + "; ".join(m["asked"] + (f" (nearest: {m['nearest']})" if m["nearest"].lower() not in ("", "nothing", "none") else "") for m in lost) if lost else "")
         self.missing.setVisible(bool(lost))
-        self.export.setVisible(source.get("type") == "build")
+        self.export.setVisible(source.get("type") in ("build", "maker"))
         self.imported.setVisible(source.get("type") == "vrm")
         for part in (self.by_hand, self.maker):
             part.setVisible(source.get("type") == "maker")
@@ -263,16 +322,28 @@ class CharactersPage(Page):
         self.missing, self.cards = {}, {}
         self.empty = label("Build a rigged character from a description or an image. Start with a three-second motion test, or write a script on Idea first.", "soft")
         self.build = button("Build from text or image…", lambda: workshop.start(self), main=True)
-        self.outer.addWidget(self.build)
+        self.local = button("Add editable actor locally", self.add_local)
+        self.outer.addWidget(row(self.build, self.local))
         self.outer.addWidget(self.empty)
         area, column = self.scrolling()
         self.outer.addWidget(area)
-        self.holder = QHBoxLayout()
+        self.holder = QGridLayout()
         self.holder.setSpacing(14)
         column.addLayout(self.holder)
         column.addStretch(1)
         self.player, self.output = QMediaPlayer(self), QAudioOutput(self)
         self.player.setAudioOutput(self.output)
+
+    def add_local(self):
+        name, ok = QInputDialog.getText(self, "Add an actor", "Name for the new editable character")
+        if not ok or not name.strip():
+            return
+        store = self.app.store
+        source = {"type": "maker", "parts": default_parts()}
+        store.apply(workshop.with_source(store.project, None, name.strip(), "", source))
+        store.name_folder()
+        self.app.refresh()
+        self.app.say("Use Fit portrait locally or edit the maker controls. Choose visibility on Shots.")
 
     def play(self, sample):
         self.player.setSource(QUrl())
@@ -325,14 +396,15 @@ class CharactersPage(Page):
     def refresh(self):
         ids = [c["id"] for c in self.app.store.project["characters"]]
         self.empty.setVisible(not ids)
-        self.build.setVisible(not ids)
+        self.build.setText("Add from text or image…" if ids else "Build from text or image…")
         self.build.setEnabled(not self.app.worker.busy)
+        self.local.setEnabled(not self.app.worker.busy)
         if list(self.cards) != ids:
             for card in self.cards.values():
                 card.hide()
                 card.deleteLater()
             self.cards = {i: Card(self, i) for i in ids}
-            for card in self.cards.values():
-                self.holder.addWidget(card)
+            for index, card in enumerate(self.cards.values()):
+                self.holder.addWidget(card, index // 2, index % 2)
         for card in self.cards.values():
             card.fill()

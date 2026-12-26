@@ -25,7 +25,13 @@ job/
 | `render` | The shot IDs to render in this run. Other shots are only listed for timing |
 | `characters[].source` | `{"type": "maker", "parts": {...}}`, `{"type": "build", "plan": {...}}` or `{"type": "vrm", "file": "characters/..."}` |
 | `shots[].frames`, `first_frame` | Shot length, and its place in the film |
-| `shots[].focus` | Character IDs the camera should look at |
+| `shots[].visible` | Optional ordered actor IDs for this shot. Omission preserves the original cast and order |
+| `shots[].marks` | Position per actor with x, y, yaw and optional look target |
+| `shots[].focus`, `focus_on`, `speaker` | Camera subject IDs, optional override including `@letter`, and the speaker when focus is independent |
+| `shots[].exchange`, `expressions` | Optional giver and receiver IDs and direction per actor |
+| `shots[].look`, `cinematic` | Optional style override and lens effects |
+| `shots[].detail` | Optional light or storyboard setting for previews and stills. Finals use full detail |
+| `shots[].eye_patches` | Visible changes resolved at story time. The job excludes the separate history and voice library |
 | `shots[].direction`, `strength` | Acting for the speaker. Look up face and body in `catalogue.json` |
 | `shots[].actions` | `who`, `move`, `start` in seconds from the start of the shot, `target` |
 | `shots[].audio` | `file` and `seconds`. It starts `line_start` seconds into the shot |
@@ -38,11 +44,11 @@ Each list has one value from 0 to 1 per frame. All zero means closed.
 
 Projects without a setting retain the original courtyard. With a setting, the renderer builds the location from validated layers, lighting, ground and sky. Each shot key includes the complete setting. A solo actor faces toward the camera on a directed set.
 
-A location can have 1 to 12 layers. A `profile` landmark stores 2 to 12 width fractions from 0.01 to 1, sampled from its base to its top. Peaks and crystals may also use these widths. Optional `art` specifies outline and rim colours, saturation, shadow threshold, bloom and an integer pose hold of 1 to 3 frames. Combat retains its two-frame hold. The camera updates at 24 fps.
+A `platform` landmark builds a train, platform edge and overhead lines. A location can have 1 to 12 layers. A `profile` landmark stores 2 to 12 width fractions from 0.01 to 1, sampled from its base to its top. Peaks and crystals may also use these widths. Optional `art` specifies outline and rim colours, saturation, shadow threshold, bloom and an integer pose hold of 1 to 3 frames. Combat retains its two-frame hold. The camera updates at 24 fps.
 
 Silent films have an empty `lines` list. Their shots have null line, audio, mouth and caption fields. Gesture stills sample the action so shorter movements remain visible. No audio take is required for these shots.
 
-Maker designs store the final slider values and optional sculpted details in the project. An optional `trouser_colour` separates trousers from the upper garment. Each detail has three control points in centimetres relative to its bone, a width, tip radius, thickness ratio, colour and mirror flag. The renderer never executes code from a design. Use the same renderer revision on both computers for these jobs.
+A maker can carry a local `portrait` fit with bounded facial proportions, a shirt swatch and feature flags. Maker designs store the final slider values and optional sculpted details in the project. An optional `trouser_colour` separates trousers from the upper garment. Each detail has three control points in centimetres relative to its bone, a width, tip radius, thickness ratio, colour and mirror flag. The renderer never executes code from a design. Use the same renderer revision on both computers for these jobs.
 
 ### Constructed actors
 
@@ -50,7 +56,7 @@ A `build` source contains a `plan` with `bones` and `forms`, validated by `check
 
 Each form attaches to one bone. A second bone name in `mirror` reflects the geometry across X=0 with reversed winding. Box and ellipsoid points are centre and half-extents. Sweep points add two radii to each XYZ centre. A mesh carries XYZ vertices and zero-based triangles. Motion channels drive the joints. No executable text or file references belong in a plan. The source contributes to the normal shot cache key.
 
-The standalone `--build ORDER.json OUTPUT_FOLDER` command takes a character with a build source and writes `front.png`, `side.png`, `back.png`, `angle.png` and `character.blend`. The app uses a fresh temporary directory and saves only the approved character and locally requested exports.
+The standalone `--build ORDER.json OUTPUT_FOLDER` command takes a character with a build or maker source and writes `front.png`, `side.png`, `back.png`, `angle.png` and `character.blend`. The app uses a fresh temporary directory and saves only the approved character and locally requested exports.
 
 ## What the Windows side delivers
 

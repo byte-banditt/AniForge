@@ -48,13 +48,16 @@ class ExportPage(Page):
         self.state, self.blocked = label("", "strong"), label("", "warning")
         self.preview = button("Render a fast preview", lambda: self.render_film("preview"))
         self.final = button("Render the final 1080p video", lambda: self.render_film("final"))
-        film.add(self.state, self.blocked, self.preview, self.final, label("The preview is small and quick. Only shots that changed are rendered again.", "soft"))
+        self.storyboard = button("Draw storyboard stills", lambda: self.app.start_render("still", None, "Drawing storyboard", lambda: self.app.show_page("Shots")))
+        film.add(self.state, self.blocked, self.preview, self.storyboard, self.final, label("The preview is small and quick. Only shots that changed are rendered again.", "soft"))
         self.voices = Panel("Voices")
         self.voices_text = label()
         self.make_voices = button("Make the missing voices", self.speak_all)
         self.voices.add(self.voices_text, self.make_voices)
         self.take_out = Panel("Take it with you")
-        self.take_out.add(button("Save the video as...", self.save_film), button("Show the file", self.reveal))
+        self.save_preview = button("Save preview as…", lambda: self.save_film("preview"))
+        self.save_final = button("Save final as…", self.save_film, main=True)
+        self.take_out.add(self.save_final, self.save_preview, button("Show playing file", self.reveal))
         other = Panel("Render on another computer")
         other.add(label("Saves a folder with everything the renderer needs. Copy it to the computer with the stronger graphics card.", "soft"),
                   button("Save the job folder", self.save_job))
@@ -152,11 +155,16 @@ class ExportPage(Page):
         if self.stage.film:
             self.strip.play_head(now / 1000)
 
-    def save_film(self):
+    def save_film(self, mode="final"):
+        source = self.app.store.film(mode)
+        if not source:
+            return self.app.fail(f"Render a {mode} first.")
         name = "".join(c for c in self.app.store.project["title"] if c.isalnum() or c in " -_").strip() or "film"
-        target, _ = QFileDialog.getSaveFileName(self, "Save the video", str(Path.home() / f"{name}.mp4"), "Video (*.mp4)")
+        target, _ = QFileDialog.getSaveFileName(self, f"Save {mode}", str(Path.home() / f"{name}-{mode}.mp4"), "Video (*.mp4)")
         if target:
-            shutil.copyfile(self.film, target)
+            if any(p and p.resolve() == Path(target).resolve() for p in (self.app.store.film("preview"), self.app.store.film("final"))):
+                return self.app.fail("Choose a destination outside the rendered films.")
+            shutil.copyfile(source, target)
             self.app.say(f"Saved: {target}")
 
     def reveal(self):
@@ -185,6 +193,10 @@ class ExportPage(Page):
         self.blocked.setVisible(bool(project["shots"] and reasons))
         self.blocked.setText("Before the film can be rendered:\n" + "\n".join(f"\u2022 {reason}" for reason in reasons[:6]))
         self.make_voices.setEnabled(not self.app.worker.busy)
+        self.storyboard.setEnabled(bool(project["shots"]) and not problems and not faceless and not self.app.worker.busy)
+        for mode, control in (("final", self.save_final), ("preview", self.save_preview)):
+            control.setEnabled(bool(self.app.store.film(mode)))
+            control.setText(f"Save {mode} as…" if self.app.store.film_is_current(mode) else f"Save previous {mode}…")
         self.preview.setEnabled(ready)
         self.final.setEnabled(ready)
         busy, film, current = self.app.worker.busy, self.film, self.app.store.film_is_current()
@@ -196,6 +208,7 @@ class ExportPage(Page):
         if not busy:
             self.strip.progress(None)
             if film:
+                self.state.setText(self.state.text() + f" Playing {film.parent.name}.")
                 self.stage.load(film)
             else:
                 picture = next((p for p in (self.app.store.picture(s["id"])[0] for s in project["shots"]) if p), None)

@@ -13,7 +13,9 @@ class Step(NamedTuple):
 
 
 def without_look(project):
-    return [c for c in project["characters"] if not c.get("source")]
+    from ..shared.formats import visible_ids
+    needed = {name for shot in project["shots"] for name in visible_ids(shot, project["characters"])}
+    return [c for c in project["characters"] if not c.get("source") and (not project["shots"] or c["id"] in needed)]
 
 
 def done(store):
@@ -33,7 +35,7 @@ def next_step(store, has_key, has_blender):
     if faceless:
         names = " and ".join(c["name"] for c in faceless)
         return Step("characters", "Characters", f"{names} {'have' if len(faceless) > 1 else 'has'} no look yet.",
-                    "Make both characters" if len(faceless) > 1 else "Make this character") if has_key else key
+                    "Make missing characters" if len(faceless) > 1 else "Make this character") if has_key else key
     problems = store.problems()
     if problems:
         more = f" And {len(problems) - 1} more." if len(problems) > 1 else ""

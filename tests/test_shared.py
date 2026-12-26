@@ -53,7 +53,7 @@ def test_catalogue_ids_agree_with_each_other():
     (lambda p: p["shots"][5]["actions"][1].update(start=2.5), "start must be"),
     (lambda p: p["shots"][5]["actions"][1].update(move=["punch_jab"]), "not in the catalogue"),
     (lambda p: p.update(max_seconds=30), "The limit is 30"),
-    (lambda p: p["characters"].append({**p["characters"][0], "id": "third"}), "1 or 2 characters"),
+    (lambda p: p.update(characters=[]), "at least one character"),
     (lambda p: p["characters"][0]["source"]["parts"].update(height=3), "height must be"),
     (lambda p: p["characters"][0].update(source={"type": "vrm", "file": "../x.vrm", "licence_confirmed": True}), "inside the project"),
     (lambda p: p["characters"][0].update(source={"type": "vrm", "file": "x.blend", "licence_confirmed": True}), ".vrm"),

@@ -1,7 +1,7 @@
 """Screen 1: speak or type an idea. Sarvam writes the script and plans the shots."""
 
 from PySide6.QtCore import QSize, Qt
-from PySide6.QtWidgets import QCheckBox, QGridLayout, QHBoxLayout, QLineEdit, QMessageBox, QProgressBar, QSpinBox, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QCheckBox, QGridLayout, QHBoxLayout, QLineEdit, QInputDialog, QMessageBox, QProgressBar, QSpinBox, QVBoxLayout, QWidget
 
 from .. import config
 from ..sarvam import director
@@ -9,6 +9,7 @@ from ..shared.formats import CATALOGUE, DEFAULT_STYLE, FPS
 from .recorder import MAX_SECONDS, Recorder
 from .scene import ART, Hero, PictureCard, PictureChoice
 from .store import Store, poster
+from . import series
 from .ui import Page, Panel, TextBox, button, choose, combo, form, label, offer, row
 
 
@@ -82,10 +83,13 @@ class IdeaPage(Page):
         column.setSpacing(16)
         page.addLayout(column)
 
-        self.first, self.second = combo([]), combo([])
-        self.offer_languages()
-        choose(self.first, "hi-IN")
-        choose(self.second, "mr-IN")
+        self.cast_rows = QVBoxLayout()
+        self.cast_inputs = []
+        self.cast_key = None
+        column.addWidget(label("Cast and languages", "heading"))
+        column.addLayout(self.cast_rows)
+        self.recall = button("Recall series actor", self.recall_actor)
+        column.addWidget(row(button("Add role", lambda: self.add_role("hi-IN")), self.recall))
         self.length = QSpinBox()
         self.length.setRange(15, 60)
         self.length.setValue(30)
@@ -100,7 +104,7 @@ class IdeaPage(Page):
         column.addWidget(self.auto_style)
         fields = QHBoxLayout()
         fields.setSpacing(16)
-        for text, field in (("First character", self.first), ("Second character", self.second), ("Film length, at most", self.length)):
+        for text, field in (("Film length, at most", self.length),):
             name, pair = label(text, "soft", wrap=False), QVBoxLayout()
             name.setBuddy(field)
             pair.setSpacing(5)
@@ -111,8 +115,10 @@ class IdeaPage(Page):
         column.addLayout(fields)
         self.silent = QCheckBox("Silent film · tell the story through movement, without voice calls")
         column.addWidget(self.silent)
-        self.keep_builds = QCheckBox("Keep workshop actors in their current roles for the new script")
+        self.keep_builds = QCheckBox("Keep the selected actors, designs and voices when rewriting")
         column.addWidget(self.keep_builds)
+        self.track_events = QCheckBox("Suggest story changes after writing · uses additional credits")
+        column.addWidget(self.track_events)
 
         self.others = QWidget()
         films = QVBoxLayout(self.others)
@@ -155,9 +161,73 @@ class IdeaPage(Page):
 
         self.app.run("Designing the location", lambda tell: director.redesign_location(self.app.sarvam(), description), done)
 
+    def recall_actor(self):
+        try:
+            absent = series.absent_cast(self.app.home, self.app.store.project)
+            if not absent:
+                return self.app.say("All previously approved actors are already here.")
+            choices = {f"{actor['name']} · {key}": key for key, (actor, _) in absent.items()}
+            name, ok = QInputDialog.getItem(self, "Series cast", "Restore design and voice", list(choices), 0, False)
+            if ok:
+                series.recall(self.app.home, self.app.store, choices[name])
+                self.app.refresh()
+        except (ValueError, KeyError, OSError, series.sqlite3.Error) as error:
+            self.app.fail(error)
+
+    def add_role(self, language, actor=None):
+        box = combo(self.app.languages())
+        box.setAccessibleName(f"Language for role {len(self.cast_inputs) + 1}")
+        choose(box, language)
+        identity = actor["id"] if actor else None
+        name = label(actor["name"] if actor else "New role")
+        up = button("Move up", lambda: self.reorder(identity))
+        up.setVisible(bool(actor))
+        remove = button("Omit", lambda: self.remove_role(box))
+        controls = row(name, box, up, remove, stretch=name)
+        self.cast_rows.addWidget(controls)
+        self.cast_inputs.append((identity, box, controls))
+
+    def remove_role(self, box):
+        if len(self.cast_inputs) < 2:
+            return self.app.say("Keep at least one role.")
+        item = next(item for item in self.cast_inputs if item[1] is box)
+        self.cast_inputs.remove(item)
+        item[2].hide()
+        item[2].deleteLater()
+
+    def reorder(self, identity):
+        store = self.app.store
+        index = next(i for i, item in enumerate(self.cast_inputs) if item[0] == identity)
+        if index == 0:
+            return
+        prior = self.cast_inputs[index - 1][0]
+        ids = [c["id"] for c in store.project["characters"]]
+        store.apply(series.move_actor(store.project, identity, ids.index(prior) - ids.index(identity)))
+        cast = store.project["characters"]
+        self.cast_key = (store, [(c["id"], c["language"], c["name"]) for c in cast])
+        item = self.cast_inputs.pop(index)
+        self.cast_inputs.insert(index - 1, item)
+        self.cast_rows.insertWidget(index - 1, item[2])
+        self.app.refresh()
+
     def offer_languages(self):
-        offer(self.first, self.app.languages())
-        offer(self.second, [("", "No second character"), *self.app.languages()])
+        cast = self.app.store.project["characters"]
+        key = (self.app.store, [(c["id"], c["language"], c["name"]) for c in cast])
+        if key != self.cast_key:
+            self.cast_key = key
+            for _, _, controls in self.cast_inputs:
+                controls.hide()
+                controls.deleteLater()
+            self.cast_inputs.clear()
+            for actor in cast:
+                self.add_role(actor["language"], actor)
+            if not cast:
+                self.add_role("hi-IN")
+                self.add_role("mr-IN")
+        for _, box, _ in self.cast_inputs:
+            offer(box, self.app.languages())
+        self.first = self.cast_inputs[0][1]
+        self.second = self.cast_inputs[1][1] if len(self.cast_inputs) > 1 else None
 
     def restyle(self):
         self.auto_style.setChecked(False)
@@ -189,15 +259,20 @@ class IdeaPage(Page):
         if self.app.store.project["shots"] and QMessageBox.question(
                 self, "Replace the script?", "A new script replaces the generated cast, location, lines and shots. Imported characters with matching IDs stay. Workshop roles follow your selection. You can undo it.") != QMessageBox.StandardButton.Yes:
             return
-        languages = [code for code in (self.first.currentData(), self.second.currentData()) if code]
+        languages = [box.currentData() for _, box, _ in self.cast_inputs]
+        original = self.app.store.project
+        track = self.track_events.isChecked()
         seconds = float(self.length.value())
 
         chosen_style = None if self.auto_style.isChecked() else self.style.value()
         brief = idea if not chosen_style else f"{idea}\nRequired visual style: {chosen_style}."
         options = {"silent": True} if self.silent.isChecked() else {}
+        if original.get("history") or original.get("series"):
+            options["episode"] = original
         cast = self.app.store.project["characters"]
         if self.keep_builds.isChecked():
-            roles = {i: c for i, c in enumerate(cast[:len(languages)]) if (c.get("source") or {}).get("type") == "build"}
+            by_id = {c["id"]: c for c in cast}
+            roles = {i: by_id[key] for i, (key, _, _) in enumerate(self.cast_inputs) if key in by_id}
             if roles:
                 options["roles"] = roles
         existing = {c["id"]: c.get("source") for c in cast}
@@ -220,13 +295,25 @@ class IdeaPage(Page):
                     return script, RuntimeError(str(problem))
                 actor["source"] = {"type": "maker", "parts": answer["parts"]}
                 missing[actor["id"]] = answer["not_available"]
+            if track:
+                draft = director.apply_script(original, script, idea)
+                draft.pop("proposals", None)
+                try:
+                    tracked = director.track_events(self.app.sarvam(), draft)
+                    script["proposals"] = tracked["proposals"]
+                except (ValueError, RuntimeError) as error:
+                    return script, RuntimeError(f"Event tracking failed. {error}")
             return script, None
 
         def done(answer):
+            if self.app.store.project is not original:
+                return self.app.fail("The project changed while writing. Generate again to use the latest cast.")
             script, error = answer
             if chosen_style:
                 script = {**script, "style": chosen_style}
             project = director.apply_script(self.app.store.project, script, idea)
+            if "proposals" in script:
+                project["proposals"] = script["proposals"]
             self.app.store.apply({**project, "max_seconds": seconds, "main_film": False})
             self.app.store.name_folder()
             self.app.pages["Characters"].missing = missing
@@ -234,6 +321,8 @@ class IdeaPage(Page):
             if error and not isinstance(error, director.PlanError):
                 return self.app.fail(f"Script saved. Finish the designs on Characters. {error}")
             chosen = f" Base look: {CATALOGUE['styles'][script['style']]['label']}." if script.get("style") else ""
+            if script.get("proposals"):
+                chosen += " Review suggestions in Shots → Story continuity."
             self.app.say(("The script is ready." if not error else "The script needs a few corrections. They are listed on the Shots screen.") + chosen)
 
         self.app.run("Planning the script, location and shots", write, done)
@@ -245,21 +334,15 @@ class IdeaPage(Page):
             self.location_store = self.app.store
             self.auto_style.setChecked(True)
             self.keep_builds.setChecked(True)
+            self.track_events.setChecked(False)
             self.script_mode = None
         project = self.app.store.project
         mode = bool(project["shots"] and not project["lines"])
         if mode != self.script_mode:
             self.silent.setChecked(mode)
             self.script_mode = mode
-        self.keep_builds.setVisible(any((c.get("source") or {}).get("type") == "build" for c in project["characters"]))
-        spoken = [c["language"] for c in project["characters"]]
-        if spoken and spoken != self.spoken:  # as in the open film, until the user chooses something else for a new script
-            choose(self.first, spoken[0])
-            choose(self.second, spoken[1] if len(spoken) > 1 else "")
-        elif self.spoken and not spoken:
-            choose(self.first, "hi-IN")
-            choose(self.second, "mr-IN")
-        self.spoken = spoken
+        self.recall.setVisible(bool(project.get("series")))
+        self.keep_builds.setVisible(bool(project["characters"]))
         if not self.text.hasFocus():
             self.text.show_text(project["idea"])
         self.style.choose(project.get("style", DEFAULT_STYLE))
@@ -283,9 +366,9 @@ class IdeaPage(Page):
                                  "Silent film. Edit the gestures and cameras on the Shots screen.")
         self.lines = self._replaced(self.script, self.lines, [
             (names.get(l["who"], l["who"]), CATALOGUE["directions"].get(l["direction"], {}).get("label", "?"), l["text"], l["meaning"]) for l in project["lines"]])
-        self.write.setVisible(bool(project["shots"]))
+        self.write.setVisible(bool(project["shots"] or project["characters"]))
         self.write.setEnabled(not self.app.worker.busy)
-        for field in (self.silent, self.auto_style, self.style, self.keep_builds):
+        for field in (self.silent, self.auto_style, self.style, self.keep_builds, self.track_events, self.recall):
             field.setEnabled(not self.app.worker.busy)
         self.show_projects(new=not project["shots"] and not project["idea"])
 

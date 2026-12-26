@@ -9,10 +9,10 @@ import uuid
 from pathlib import Path
 
 from ..config import write_json
-from ..shared import formats
+from ..shared import formats, continuity
 from ..shared.formats import COLOUR, FPS, SAFE_FILE, is_id, is_number
 from ..shared.job import build_job, design_inputs, digest
-from ..voice.takes import MAX_TAKES, casting_key, said
+from ..voice.takes import MAX_TAKES, casting_key, saved_voice, said
 
 HOME = Path.home() / "AniForge"
 KEEP_UNDO = 100
@@ -39,19 +39,33 @@ def _colour(value):
 # IDs become file names, so a project from somebody else must not smuggle a path in here.
 # Everything else, such as an unknown move or a shot that is too long, opens and is listed for the user to correct.
 _MENU = formats.CATALOGUE["parts"]
-_PARTS = {"sculpt?": lambda value: not formats.check_sculpt(value), "body?": _text, "hair?": _text, "outfit?": _text, "pieces?": [_text],
+_PARTS = {"portrait?": formats.valid_portrait, "sculpt?": lambda value: not formats.check_sculpt(value), "body?": _text, "hair?": _text, "outfit?": _text, "pieces?": [_text],
           **{f"{name}?": _number for name in _MENU["sliders"]}, **{f"{name}?": _colour for name in _MENU["colours"]}}
 _SOURCE = {"type": _text, "plan?": lambda p: not formats.check_build(p), "parts?": _PARTS, "file?": _file, "name?": (_text,), "licence?": [[_text]], "missing_faces?": [_text]}
 _TAKE = {"id": _text, "file": _file, "mouth": _file, "seconds": _number, "check?": ({},)}
 _ACTION = {"who": is_id, "move": _text, "start": _number, "target?": (is_id,)}
+_CAST = {"key": _text, "speaker": _text, "pitch": lambda n: _number(n) and -.25 <= n <= .25,
+         "pace": lambda n: _number(n) and .75 <= n <= 1.25, "language?": _text, "model?": _text}
 PROJECT = {
+    "history?": [continuity.valid],
+    "proposals?": [{"event": continuity.valid, "basis": _text, "accepted": lambda b: type(b) is bool}],
+    "series_cast?": [is_id],
+    "series?": lambda value: _text(value) and bool(re.fullmatch("[0-9a-f]{32}", value)),
+    "episode?": lambda value: type(value) is int and value > 0,
+    "revision?": lambda value: type(value) is int and value >= 0,
     "title": _text, "seed": lambda value: type(value) is int, "max_seconds": _number, "idea": _text, "style?": _text, "setting?": lambda s: not formats.check_setting(s),
     "characters": [{"id": is_id, "name": _text, "language": _text, "description?": _text, "voices?": {}, "voice_brief?": _text,
-                    "cast?": {"key": _text, "speaker": _text, "pitch": lambda n: _number(n) and -.25 <= n <= .25,
-                              "pace": lambda n: _number(n) and .75 <= n <= 1.25}, "source?": (_SOURCE,)}],
+                    "cast?": _CAST, "casts?": lambda d: isinstance(d, dict) and all(_wrong(v, _CAST) is None for v in d.values()),
+                    "audition?": {"file": _file, "cast": _CAST, "brief": _text},
+                    "rejected_voices?": lambda d: isinstance(d, dict) and all(_wrong(v, [_text]) is None for v in d.values()), "source?": (_SOURCE,)}],
     "lines": [{"id": is_id, "who": is_id, "direction": _text, "sound": (_text,), "text": _text, "meaning": _text,
-               "takes?": [_TAKE], "take?": (_text,)}],
+               "takes?": [_TAKE], "previous_takes?": [_TAKE], "take?": (_text,)}],
     "shots": [{"id": is_id, "seconds": _number, "camera": _text, "line?": (is_id,), "line_start?": _number, "strength?": _number,
+               "visible?": [is_id], "marks?": lambda marks: isinstance(marks, dict) and all(
+                   is_id(i) and _wrong(m, {"x": _number, "y": _number, "yaw": _number, "look?": (is_id,)}) is None
+                   for i, m in marks.items()),
+               "cinematic?": lambda value: type(value) is bool, "look?": _text, "expressions?": {},
+               "exchange?": ({"giver": is_id, "receiver": is_id},), "focus_on?": (_text,), "story_time?": _number,
                "actions?": [_ACTION], "effects?": [_text]}],
 }
 
@@ -134,12 +148,17 @@ class Store:
 
     def apply(self, project):
         """Replace the project with a changed copy, save it, and remember the old one."""
+        invalid = _wrong(project, PROJECT)
+        if invalid is not None:
+            raise ValueError(f"Cannot save invalid project data at {', '.join(map(str, invalid))}.")
+        if project.get("proposals") and any(p["basis"] != continuity.basis(project) for p in project["proposals"]):
+            project = {**project, "proposals": []}
         if project == self.project:
             return False
+        write_json(self.place() / "project.json", project)
         self._undo = [*self._undo[-KEEP_UNDO:], self.project]
         self._redo.clear()
         self.project = project
-        self.save()
         return True
 
     def _step(self, source, target):
@@ -184,10 +203,15 @@ class Store:
         old = next(c for c in self.project["characters"] if c["id"] == character_id)
         project = {**self.project, "characters": people}
         if any(k in values and old.get(k, "") != values[k] for k in ("language", "voice_brief")):
-            project["lines"] = [{**line, "take": None, "takes": []} if line["who"] == character_id else line for line in project["lines"]]
             for person in people:
                 if person["id"] == character_id:
-                    person.pop("cast", None)
+                    person.pop("audition", None)
+            def switch(line):
+                if line["who"] != character_id:
+                    return line
+                archived = [*line.get("previous_takes", []), *line.get("takes", [])]
+                return {**line, "take": None, "takes": [], "previous_takes": archived}
+            project["lines"] = [switch(line) for line in project["lines"]]
         return self.apply(project)
 
     def add_take(self, line_id, take):
@@ -197,7 +221,11 @@ class Store:
                 return line
             current = [t for t in line.get("takes", []) if t.get("said") == said(line)]
             fits = take["said"] == said(line)  # the words may have changed while the voice was being made
-            return {**line, "takes": [*current[-(MAX_TAKES - 1):], take], "take": take["id"]} if fits else line
+            if not fits:
+                return line
+            keep = current[-(MAX_TAKES - 1):]
+            archive = [*line.get("previous_takes", []), *(t for t in line.get("takes", []) if t not in keep)]
+            return {**line, "takes": [*keep, take], "take": take["id"], "previous_takes": archive}
         people = self.project["characters"]
         if "cast" in take:
             line = self.line(line_id)
@@ -206,7 +234,11 @@ class Store:
             person = next(c for c in people if c["id"] == line["who"])
             if casting_key(person, take["model"]) != take["cast"]["key"]:
                 return False
-            people = [{**c, "cast": take["cast"]} if c == person else c for c in people]
+            saved = saved_voice(person, take["model"])
+            if take.get("voice_brief", "") != person.get("voice_brief", "") or saved and saved["speaker"] != take["cast"]["speaker"]:
+                return False
+            casts = {**person.get("casts", {}), take["cast"]["key"]: take["cast"]}
+            people = [{**c, "cast": take["cast"], "casts": casts} if c == person else c for c in people]
         return self.apply({**self.project, "characters": people, "lines": [update(line) for line in self.project["lines"]]})
 
     def use_take(self, line_id, take_id):
@@ -229,8 +261,8 @@ class Store:
     def job_folder(self):
         return self.place() / "render"
 
-    def build(self, mode, shots=None):
-        return build_job(self.place(), self.job_folder, mode, shots)
+    def build(self, mode, shots=None, *, memory=None):
+        return build_job(self.place(), self.job_folder, mode, shots, memory=memory)
 
     def finished(self, job):
         """IDs of the shots whose pictures for exactly this version are already on disk."""
@@ -252,26 +284,31 @@ class Store:
         """A short name for everything that changes the film, or one shot of it."""
         shots = [s for s in project["shots"] if shot_id in (None, s["id"])]
         lines = [l for l in project["lines"] if shot_id is None or any(s.get("line") == l["id"] for s in shots)]
-        return digest([project["title"] if shot_id is None else "", project.get("style", formats.DEFAULT_STYLE), project["seed"], shots, lines,
-                       [[c["id"], c["name"], c.get("source")] for c in project["characters"]], *design_inputs(project)])[:16]
+        cast = {c["id"]: c for c in project["characters"]}
+        design = [[continuity.actor_for_shot(project, shot, {"id": i, "source": cast.get(i, {}).get("source")})
+                   for i in formats.visible_ids(shot, project["characters"])] for shot in shots]
+        return digest([project["title"] if shot_id is None else "", project.get("style", formats.DEFAULT_STYLE), project["seed"],
+                       shots, lines, design, *design_inputs({**project, "shots": shots})])[:16]
 
     def remember_made(self, project, job):
         """`project` is what Blender was given. The user may have gone on changing it since then."""
         marks, out = self._marks(), f"{job['output']}/{job['mode']}"
         for shot in job["shots"]:
+            if "render" in job and shot["id"] not in job["render"]:
+                continue
             place = f"{out}/{shot['id']}-{shot['key'][:10]}"
             marks["shots"][shot["id"]] = {"mark": self._mark(project, shot["id"]), "file": f"{place}.png" if job["mode"] == "still" else f"{place}/{shot['frames'] // 2 + 1:04}.png"}
-        if job["mode"] != "still":
+        if job["mode"] != "still" and ("render" not in job or len(self.finished(job)) == len(job["shots"])):
             marks["film"][job["mode"]] = self._mark(project)
         write_json(self.job_folder / "made.json", marks)
 
-    def film(self):
+    def film(self, mode=None):
         """The newest finished film, also from an earlier day, or None."""
-        films = [self.folder / "render/out" / mode / "film.mp4" for mode in ("preview", "final")] if self.folder else []
+        films = [self.folder / "render/out" / mode / "film.mp4" for mode in ([mode] if mode else ("preview", "final"))] if self.folder else []
         return max((f for f in films if f.is_file()), key=lambda f: f.stat().st_mtime, default=None)
 
-    def film_is_current(self):
-        film = self.film()
+    def film_is_current(self, mode=None):
+        film = self.film(mode)
         return film is not None and self._marks()["film"].get(film.parent.name) == self._mark(self.project)
 
     def picture(self, shot_id):

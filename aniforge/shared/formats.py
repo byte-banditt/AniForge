@@ -10,7 +10,6 @@ from pathlib import Path
 
 FPS = 24
 MIN_SHOT, MAX_SHOT = 1.0, 8.0
-MAX_CHARACTERS = 2
 DEFAULT_MAX_SECONDS = 60.0
 LANGUAGES = {
     "hi-IN": "Hindi", "mr-IN": "Marathi", "bn-IN": "Bengali", "gu-IN": "Gujarati", "kn-IN": "Kannada",
@@ -121,6 +120,49 @@ def _check_action(action, where, seconds, characters, problems):
                 problems.append(f"{where}: {action['move']} would land after the shot has ended.")
 
 
+SHOT_FIELDS = ("visible", "marks", "focus_on", "story_time", "exchange", "expressions", "cinematic", "look")
+
+
+def visible_ids(shot, characters):
+    return shot.get("visible", [c["id"] for c in characters])
+
+
+def _check_stage(shot, characters, problems):
+    where = shot["id"] if "id" in shot else "Shot"
+    cast = shot.get("visible", list(characters))
+    if (not isinstance(cast, list) or not cast or any(not is_id(i) or i not in characters for i in cast)
+            or len(set(cast)) != len(cast)):
+        problems.append(f"{where}: choose distinct visible actors from the cast.")
+        return characters
+    focus = shot.get("focus_on")
+    if focus is not None and focus not in cast and not (focus == "@letter" and shot.get("exchange")):
+        problems.append(f"{where}: camera subject must be visible.")
+    marks = shot.get("marks", {})
+    if not isinstance(marks, dict):
+        problems.append(f"{where}: positions must be keyed by actor.")
+        return cast
+    for actor, mark in marks.items():
+        if (actor not in cast or not isinstance(mark, dict)
+                or any(not is_number(mark.get(k)) or abs(mark[k]) > limit for k, limit in (("x", 50), ("y", 50), ("yaw", 360)))
+                or mark.get("look") is not None and (mark["look"] not in cast or mark["look"] == actor)):
+            problems.append(f"{where}: check position, facing and sightline for {actor}.")
+    expressions = shot.get("expressions", {})
+    if not isinstance(expressions, dict) or any(i not in cast or not isinstance(v, str) or v not in CATALOGUE["directions"]
+                                                for i, v in expressions.items()):
+        problems.append(f"{where}: choose expressions for visible actors.")
+    if "look" in shot:
+        _known(shot["look"], "styles", where, problems)
+    if type(shot.get("cinematic", False)) is not bool:
+        problems.append(f"{where}: depth of field must be on or off.")
+    exchange = shot.get("exchange")
+    if exchange is not None and (not isinstance(exchange, dict) or set(exchange) != {"giver", "receiver"}
+                                 or any(i not in cast for i in exchange.values()) or exchange["giver"] == exchange["receiver"]):
+        problems.append(f"{where}: select two visible actors for the letter switch.")
+    if "story_time" in shot and not is_number(shot["story_time"]):
+        problems.append(f"{where}: use a numeric story time.")
+    return cast
+
+
 def check_shots(shots, line_ids, characters, max_seconds=DEFAULT_MAX_SECONDS):
     problems = []
     if not isinstance(shots, list) or not shots or not all(isinstance(shot, dict) for shot in shots):
@@ -129,7 +171,8 @@ def check_shots(shots, line_ids, characters, max_seconds=DEFAULT_MAX_SECONDS):
     total, used = 0.0, []
     for raw in shots:
         where, shot = raw.get("id"), full_shot(raw)
-        _only(raw, ("id", "seconds", "camera", *SHOT_DEFAULTS), where, problems)
+        _only(raw, ("id", "seconds", "camera", *SHOT_FIELDS, *SHOT_DEFAULTS), where, problems)
+        visible = _check_stage(shot, characters, problems)
         seconds = shot.get("seconds")
         if not is_number(seconds) or not MIN_SHOT <= seconds <= MAX_SHOT:
             problems.append(f"{where}: length must be {MIN_SHOT:g} to {MAX_SHOT:g} seconds, not {seconds!r}.")
@@ -153,7 +196,7 @@ def check_shots(shots, line_ids, characters, max_seconds=DEFAULT_MAX_SECONDS):
             problems.append(f"{where}: actions must be a list.")
         else:
             for number, action in enumerate(shot["actions"], 1):
-                _check_action(action, f"{where} action {number}", seconds, characters, problems)
+                _check_action(action, f"{where} action {number}", seconds, visible, problems)
     for line in line_ids:
         if used.count(line) != 1:
             problems.append(f"Line {line} is used {used.count(line)} times. Every line must be used exactly once.")
@@ -188,12 +231,26 @@ def check_sculpt(features):
     return []
 
 
+PORTRAIT_LIMITS = {"width": (.86, 1.16), "mouth": (.012, .034), "level": (-.077, -.052),
+                   "eyes_y": (-.021, .003)}
+PORTRAIT_OPTIONS = ("glasses", "beard", "moustache", "tailored", "swept")
+
+
+def valid_portrait(fit):
+    return (isinstance(fit, dict) and set(fit) == {*PORTRAIT_LIMITS, *PORTRAIT_OPTIONS, "shirt"}
+            and all(is_number(fit[k]) and lo <= fit[k] <= hi for k, (lo, hi) in PORTRAIT_LIMITS.items())
+            and all(type(fit[k]) is bool for k in PORTRAIT_OPTIONS)
+            and isinstance(fit["shirt"], str) and COLOUR.fullmatch(fit["shirt"]) is not None)
+
+
 def check_parts(parts):
     """Choices for the character maker."""
     problems, menu = [], CATALOGUE["parts"]
     if not isinstance(parts, dict):
         return ["parts must be an object."]
-    _only(parts, ("body", "hair", "outfit", "pieces", "sculpt", *menu["sliders"], *menu["colours"]), "parts", problems)
+    _only(parts, ("body", "hair", "outfit", "pieces", "sculpt", "portrait", *menu["sliders"], *menu["colours"]), "parts", problems)
+    if "portrait" in parts and not valid_portrait(parts["portrait"]):
+        problems.append("Check facial measurements and clothing colours.")
     problems += check_sculpt(parts.get("sculpt", []))
     for slot in ("body", "hair", "outfit"):
         if not isinstance(parts.get(slot), str) or parts[slot] not in menu[slot]:
@@ -218,8 +275,8 @@ def check_characters(characters):
     problems = []
     if not isinstance(characters, list) or not all(isinstance(c, dict) for c in characters):
         return ["characters must be a list of objects."]
-    if not 1 <= len(characters) <= MAX_CHARACTERS:
-        problems.append(f"There must be 1 or {MAX_CHARACTERS} characters, not {len(characters)}.")
+    if not characters:
+        problems.append("There must be at least one character.")
     _unique(characters, "Character", problems)
     for character in characters:
         where, source = character.get("id"), character.get("source")
@@ -275,6 +332,11 @@ def check_project(project):
         return problems
     line_ids = [line.get("id") for line in project["lines"] if isinstance(line, dict)]
     problems += check_shots(project.get("shots"), line_ids, people, project.get("max_seconds", DEFAULT_MAX_SECONDS))
+    if not problems:
+        speakers = {line["id"]: line["who"] for line in project["lines"]}
+        for shot in project["shots"]:
+            if shot.get("line") and speakers[shot["line"]] not in visible_ids(shot, project["characters"]):
+                problems.append(f"{shot['id']}: include the speaker in the visible cast.")
     _known(project.get("style", DEFAULT_STYLE), "styles", "Style", problems)
     if "setting" in project:
         problems += check_setting(project["setting"])
@@ -327,7 +389,7 @@ def _acting():
     return {"direction": _one_of(CATALOGUE["directions"]), "sound": _maybe(_one_of(CATALOGUE["sounds"]))}
 
 
-LANDMARKS = ("tower", "house", "pagoda", "arch", "column", "wall", "beam", "pine", "tree", "bamboo", "peak",
+LANDMARKS = ("platform", "tower", "house", "pagoda", "arch", "column", "wall", "beam", "pine", "tree", "bamboo", "peak",
              "crystal", "rock", "lantern", "cloud", "sun", "moon", "stars", "water", "sign", "sailboat", "lighthouse", "profile")
 SURFACES = ("stone", "wood", "grass", "sand", "snow", "metal", "water")
 LAYOUT = {"x": (-14, 14), "depth": (4, 24), "base": (-3, 14), "height": (.1, 18),
@@ -406,7 +468,11 @@ def _shot(people):
     # Alone on screen there is nobody to hit.
     moves = [name for name, move in CATALOGUE["moves"].items() if len(people) > 1 or move["kind"] != "attack"]
     action = _object(who=_one_of(people), move=_one_of(moves), start=_number(0, MAX_SHOT))
-    return _object(seconds=_number(MIN_SHOT, MAX_SHOT), camera=_one_of(CATALOGUE["cameras"]), actions=_list(action, 0, 4),
+    stage = {}
+    if len(people) > 2:
+        action = _object(**action["properties"], target=_maybe(_one_of(people)))
+        stage = dict(visible=_list(_one_of(people), 1, len(people)), focus_on=_maybe(_one_of(people)))
+    return _object(**stage, seconds=_number(MIN_SHOT, MAX_SHOT), camera=_one_of(CATALOGUE["cameras"]), actions=_list(action, 0, max(4, len(people) * 2)),
                    effects=_list(_one_of(CATALOGUE["effects"]), 0, 4), strength=_number(0, 1))
 
 

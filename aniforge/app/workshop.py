@@ -1,5 +1,6 @@
 """Character construction dialogs. The project changes only after a version is accepted."""
 from pathlib import Path
+from uuid import uuid4
 from tempfile import TemporaryDirectory
 
 from PySide6.QtCore import QIODevice, QSaveFile, Qt
@@ -31,7 +32,8 @@ class Brief(QDialog):
         self.name.setAccessibleName("Character name")
         self.prompt = TextBox(88, "Describe a character, attach an image, or do both. Mention anatomy, colours and moving parts.")
         self.prompt.setAccessibleName("Design brief")
-        self.prompt.setPlainText(character.get("description", ""))
+        self.inherited = character.get("description", "")
+        self.prompt.setPlainText(self.inherited)
         self.preview = QLabel()
         self.preview.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.preview.hide()
@@ -70,6 +72,9 @@ class Brief(QDialog):
             except (ValueError, OSError) as problem:
                 self.problem.setText(str(problem))
                 return
+            if self.prompt.toPlainText() == self.inherited:
+                self.prompt.clear()
+            self.prompt.setPlaceholderText("Only intentional changes to the new reference. Leave blank to follow the picture.")
             self.preview.setPixmap(thumbnail(self.reference, 150))
             self.preview.show()
             self.remove.show()
@@ -130,12 +135,17 @@ def with_character(project, actor_id, name, description, plan):
     errors = formats.check_build(plan)
     if errors:
         raise ValueError(errors[0])
-    source = {"type": "build", "plan": plan}
+    return with_source(project, actor_id, name, description, {"type": "build", "plan": plan})
+
+
+def with_source(project, actor_id, name, description, source):
     fields = dict(name=name, description=description, source=source)
     if actor_id:
         return {**project, "characters": [{**c, **fields} if c["id"] == actor_id else c for c in project["characters"]]}
     if project["characters"] or project["shots"] or project["lines"]:
-        raise ValueError("Choose an existing actor to replace.")
+        actor = dict(id="actor_" + uuid4().hex[:20], language="en-IN", **fields)
+        shots = [dict(s, visible=formats.visible_ids(s, project["characters"])) for s in project["shots"]]
+        return {**project, "characters": [*project["characters"], actor], "shots": shots}
     actor = dict(id="actor", language="en-IN", **fields)
     shot = {**formats.SHOT_DEFAULTS, "id": "shot_01", "camera": "wide_two", "seconds": 3,
             "actions": [{"who": "actor", "move": "wave", "start": .3, "target": None}]}
@@ -171,7 +181,7 @@ def start(page, actor=None):
         actor_id = actor["id"] if actor else None
         store.apply(with_character(project, actor_id, name, text or version.description, version.plan))
         store.name_folder()
-        key = actor_id or "actor"
+        key = actor_id or store.project["characters"][-1]["id"]
         page.missing.pop(key, None)
         page.refresh()
         path = page.cards[key].picture_path()
@@ -201,14 +211,19 @@ def export_rig(card):
         return
     if Path(target).suffix.lower() != ".blend":
         return card.app.fail("Choose a file ending in .blend.")
-    plan = card.character["source"]["plan"]
+    character = card.character
     style = card.app.store.project.get("style", formats.DEFAULT_STYLE)
     blender = card.app.blender()
 
     def save(tell):
         with TemporaryDirectory() as temp:
             folder = Path(temp)
-            render_plan(blender, folder, plan, style)
+            if character["source"]["type"] == "maker":
+                order = folder / "order.json"
+                config.write_json(order, {**character, "style": style})
+                blender.run("--build", order, folder)
+            else:
+                render_plan(blender, folder, character["source"]["plan"], style)
             save_file(target, (folder / "character.blend").read_bytes())
 
     card.app.run("Building the Blender rig", save, lambda _: card.app.say("Blender rig saved."), stop=blender.stop)

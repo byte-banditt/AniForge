@@ -19,7 +19,7 @@ sys.dont_write_bytecode = True
 
 from formats import check_setting, check_parts, check_build  # noqa: E402
 from film import make_film, pictures  # noqa: E402
-from shoot import Shot, Studio  # noqa: E402
+from shoot import Shot, Studio, featured  # noqa: E402
 
 
 def tell(**event):
@@ -33,8 +33,14 @@ def read_job(folder):
         raise ValueError(f"There is no job.json in {folder}.") from None
     if job.get("format") != "aniforge.job" or job.get("version") != 1:
         raise ValueError("This job was made by another version of AniForge.")
+    if job.get("mode") not in ("still", "preview", "final"):
+        raise ValueError("Unknown render mode.")
     problems = check_setting(job["setting"]) if "setting" in job else []
     for character in job["characters"]:
+        if character["source"]["type"] == "vrm":
+            path = (folder / character["source"]["file"]).resolve()
+            if not path.is_relative_to(folder) or path.suffix.lower() != ".vrm" or not path.is_file():
+                raise ValueError("A model is missing or outside the job.")
         if character["source"]["type"] == "maker":
             problems.extend(check_parts(character["source"]["parts"]))
         elif character["source"]["type"] == "build":
@@ -106,7 +112,19 @@ def render_job(folder):
         target = place[shot["id"]].with_suffix(".png") if still else place[shot["id"]]
         ready = target.exists() if still else (target / "done.json").exists()
         if not ready:
-            studio = studio or Studio(job, folder)
+            cast = {c["id"]: c for c in job["characters"]}
+            visible = shot.get("visible", list(cast))
+            gesture = any(catalogue["moves"][a["move"]]["kind"] == "gesture" for a in shot["actions"])
+            important = featured(shot)
+            rain = bool({"rain", "rain_slow"}.intersection(shot["effects"]))
+            signature = (visible, rain and shot.get("cinematic"), shot.get("cinematic"), shot.get("look"), shot.get("eye_patches"),
+                         gesture or bool(job.get("setting")), shot.get("detail"), important if shot.get("detail") else None)
+            if studio is None or studio.signature != signature:
+                if studio is not None:
+                    import bpy
+                    bpy.ops.wm.read_factory_settings(use_empty=False)
+                studio = Studio(dict(job, style=shot.get("look", job.get("style", "cel")), characters=[cast[i] for i in visible], shots=[shot]), folder)
+                studio.signature = signature
             (render_still if still else render_frames)(studio, shot, catalogue, target)
         tell(event="shot_done", shot=shot["id"], reused=ready)
     if not still and all((one / "done.json").exists() for one in place.values()):
@@ -128,7 +146,11 @@ def render_character(order, target):
 def build_views(order, folder):
     """Only a fresh plan can produce a rig. No scripts or files from model output are opened."""
     character = json.loads(order.read_text(encoding="utf-8"))
-    if character["source"].get("type") != "build" or check_build(character["source"].get("plan")):
+    maker = character["source"].get("type") == "maker"
+    if maker:
+        if check_parts(character["source"].get("parts")):
+            raise ValueError("Invalid fitted character.")
+    elif character["source"].get("type") != "build" or check_build(character["source"].get("plan")):
         raise ValueError("Invalid character construction plan.")
     folder.mkdir(parents=True, exist_ok=True)
     studio = Studio({"mode": "still", "resolution": [600, 600], "fps": 24, "turntable": True,
@@ -139,8 +161,11 @@ def build_views(order, folder):
     import bpy
     studio.portrait(character["id"], 0)
     studio.scene.render.filepath = "//renders/"
-    rig = studio.people[character["id"]].armature
-    rig.show_in_front = True
+    actor = studio.people[character["id"]]
+    if maker:
+        actor.expression_keys()
+    rig = actor.armature
+    rig.show_in_front = not maker
     rig.select_set(True)
     bpy.context.view_layer.objects.active = rig
     bpy.ops.wm.save_as_mainfile(filepath=str(folder / "character.blend"), compress=True)
