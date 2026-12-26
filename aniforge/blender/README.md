@@ -6,8 +6,16 @@ Turns a job folder into pictures and a film. The app starts it, and [CONTRACT.md
 |---|---|
 | `render_job.py` | Start, progress, errors, reuse of finished frames |
 | `shoot.py` | One shot: who stands where, when a hit lands, every frame |
-| `moves.py` | The 28 moves and the body of each voice direction. Plain Python |
+| `moves.py` | The 28 moves for people, ten temperaments, and the body of each voice direction. Plain Python |
+| `beasts.py` | The same 28 moves for bodies on four legs, birds and bodies without legs. Plain Python |
 | `people.py` | Skeleton solver, and the characters of the character maker: body, face, hair, cloth |
+| `detailed.py` | Designed people: 57 bones, drawn face, 8 hairstyles, 6 outfits, swinging hair and cloth |
+| `creature.py` | Every other designed body: skin or shell, head, eyes, jaw, tail, and how it stands and strikes |
+| `anatomy.py` | Joints and proportions for each kind of body and head. Plain Python |
+| `features.py` | What people and creatures share: ears, horns, wings, tufts, strands |
+| `machine.py` | Plates, joints and lights for robots and golems |
+| `paint.py` | Two clean tones, crisp zones, coat patterns, coloured outlines |
+| `sculpt.py` | The shape tools and the swinging strands. Plain numpy, no Blender |
 | `imported.py` | Characters from `.vrm` files, versions 0 and 1 |
 | `stage.py` | Procedural sets, courtyard, 12 cameras, effects |
 | `look.py` | Cel shading, outlines, impact frames, compositing and ten anime styles |
@@ -32,6 +40,29 @@ Turns a job folder into pictures and a film. The app starts it, and [CONTRACT.md
 The maker builds stand-ins from simple shapes. Its parts, sliders and colours still use those shapes. Two approved [pixiv CC0 samples](../assets/pixiv/README.md) are available as complete imported characters for testing.
 
 Imported `.vrm` files are read with Blender's own glTF importer, so the VRM add-on is not needed. Hair and skirts with their own bones follow stiffly, without swinging.
+
+## Designed characters
+
+The source type `design` is a list of choices in [design.py](../shared/design.py): kind of body, nearest animal, covering, markings, horns, wings, outfit, sizes, colours and temperament. A Sarvam model fills it in from the user's words or a picture. **The model writes no geometry and no code.** This folder sculpts, paints and rigs the body from the choices, in 1 to 3 seconds.
+
+| `stance` | Examples | Skeleton |
+|---|---|---|
+| `person` | Humans, elves, demons, cat girls | Two legs, hands with 15 finger joints each |
+| `upright` | Robots, golems, goblins, a panda who fights like a person | Two legs, simpler hands |
+| `four_legs` | Wolf, lion, horse, elephant, dragon, robot dog | Four legs, spine, neck, tail |
+| `bird` | Eagle, owl, crane, phoenix | Two legs, wings that fold |
+| `serpent` | Snake, naga, eastern dragon | A curve of coils |
+| `swimmer` | Fish, shark, whale | No legs, swims through the air |
+| `floating` | Ghosts, spirits | No legs, two arms |
+
+- **One solid.** Body and head are one shape, described by distances, and get one closed skin. Weights spread over that skin, so joints bend without gaps.
+- **Every body knows every move.** The director's list stays the same. For a wolf a punch is a paw or a bite, for a snake a spinning kick is the tail.
+- **Blows are aimed.** A long neck bends until the teeth are at the right height, a tail rises, a small fighter leaps. After the blow the smaller one steps out from under the larger one.
+- **Temperament** (`manner`) changes stance, tempo, walk and idle gestures, never the moment of a hit.
+- **A kick** loads, lifts the knee, snaps, stops at the hit, pulls back and sets the foot down. The hips turn first, the standing foot turns with them.
+- **Known limits:** nothing is held in a hand, so no swords or staffs. Robots and floating bodies have simple hands. In the fastest blows up to 5 % of a leg may come through a coat for a few frames. The style `vivid` makes strong colours very strong.
+
+`tests/test_design.py` builds twelve different creatures and measures soles, cloth and finger joints of a person in every move. `tests/test_renderer.py` lets designed people, walkers, birds, a robot, a snake and a ghost fight, and measures every blow.
 
 ## Windows checks
 

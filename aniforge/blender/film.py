@@ -9,7 +9,7 @@ import bpy
 import numpy as np
 
 from look import no_notes, render_path
-from sounds import RATE, mix_down, mix_windows
+from sounds import RATE, mix_down, mix_windows, trimmed
 
 CATALOGUE = Path(__file__).resolve().parent.parent / "shared" / "catalogue.json"
 
@@ -49,7 +49,9 @@ def mix(job, folder, reactions):
             voice = aud.Sound.file(str(folder / shot["audio"]["file"])).resample(RATE, 3).data().mean(1)
             start = round(speech(shot, job["fps"]) / job["fps"] * RATE)
             end = round((shot["first_frame"] + shot["frames"]) / job["fps"] * RATE)
-            if start < 0 or start + len(voice) > min(end, len(total)):
+            # One frame too long is allowed by check_speech_fits, and half a frame comes from rounding the start.
+            voice = trimmed(voice, min(end, len(total)) - start, 1.5 * RATE / job["fps"])
+            if start < 0 or voice is None:
                 raise ValueError(f"{shot['id']}: the recorded line does not fit. Choose a shorter take or extend the shot.")
             total[start:start + len(voice)] += voice
             spoken.append((start, start + len(voice)))

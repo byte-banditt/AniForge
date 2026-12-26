@@ -2,6 +2,27 @@
 
 Updated 26 December 2026. Words used here: **works** (run for real), **failed**, **untested**.
 
+## Designed characters and new fight movement, Mac side, 26 December
+
+| Item | Result |
+|---|---|
+| Characters from words: people, animals, dragons, robots, spirits | Works through the app window. A Sarvam model picks the design, our own code sculpts, paints and rigs it. No character is made by hand. Both owners agreed to the new source type `design` in `shared/` |
+| Eight plain requests to the real model | Works, 8 of 8 gave a usable design in 1.5 to 3 seconds. **A baby triceratops became a small dinosaur with a sail:** there is no neck frill and no nose horn in the list. A sword is reported as not available |
+| Idea to preview film with such characters | Works, 4 ideas: leopard against robot, girl and dragon twice, a fight with kicks. Script, designs and voices took about 25 seconds, the pictures 2 to 5 minutes. The first run stopped at the last step, see below |
+| Kicks and punches | Rebuilt: weight shift, raised knee, snap, stop, recoil, turning hips and standing foot. Lengths and moments of contact are unchanged, so script and sound still fit |
+| Every blow touches | Works for people, four legs, birds, a snake, a ghost and a robot, against nothing, a block and a dodge. People: largest gap 0.6 cm. Creatures: under 5 cm in depth and 30 cm in height, because a head or a paw is large |
+| Temperament | Ten kinds. They change stance, walk and idle gestures |
+| Change by hand | Works. Every choice is a field on the Characters screen, with undo |
+| Older drafts | A preview drawn with the old moves is drawn again. A final film keeps its pictures |
+| Windows | **Untested** |
+| Look | Judged only by the agent that made it. Neither owner has approved it |
+
+**The Last Gate is unchanged as a file.** Rendering it again would show the new movement.
+
+**Problems found and fixed:** a voice up to one frame longer than its shot passed the check in the app, but stopped the film at the end. A red dragon vanished in front of a red valley, so the set now turns to ash where it has the colour of a creature. The camera filmed whoever stood still while the other one roared. In the style `vivid` skin became orange.
+
+**Still weak:** nothing can be held in a hand. City towers and power lines appear in places that should have none, because the model picks them for the set. Robots and spirits have simple hands. The free shapes of the workshop remain for things without a body plan.
+
 ## Windows character workshop
 
 - Windows tests passed in groups with 208 non-renderer checks and 14 Blender checks, including the new workshop rig export. One Unix shell stand-in was skipped. The earlier 214-test run below predates the workshop.
@@ -78,7 +99,7 @@ These are first takes with the default voices. Nobody has listened to them, and 
 - Small fighters missed the head of tall ones by up to 24 cm. They leap now.
 - Blender hides the date and render time in every picture. This is switched off, also in the film.
 
-**Not done:** swinging hair on imported characters. Hands are always fists.
+**Not done:** swinging hair on imported characters. The hands of the maker's characters are always fists.
 
 ## G3 Characters, G4 Story and retake
 

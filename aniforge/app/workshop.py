@@ -10,8 +10,9 @@ from PySide6.QtWidgets import (QDialog, QDialogButtonBox, QFileDialog, QHBoxLayo
 
 from .. import config
 from ..shared import formats
-from .build import Workshop, reference_png, render_plan
-from .ui import TextBox, button, combo, label, row
+from ..shared.design import check_design
+from .build import Workshop, reference_png, render_source
+from .ui import TextBox, button, choose, combo, label, row
 
 
 def thumbnail(data, side):
@@ -30,7 +31,7 @@ class Brief(QDialog):
         self.name = QLineEdit(character.get("name", ""))
         self.name.setPlaceholderText("Character name")
         self.name.setAccessibleName("Character name")
-        self.prompt = TextBox(88, "Describe a character, attach an image, or do both. Mention anatomy, colours and moving parts.")
+        self.prompt = TextBox(88, "A person, an animal, a dragon, a robot, a spirit. Describe body, colours and temperament, attach an image, or do both.")
         self.prompt.setAccessibleName("Design brief")
         self.inherited = character.get("description", "")
         self.prompt.setPlainText(self.inherited)
@@ -40,15 +41,19 @@ class Brief(QDialog):
         self.problem = label("", "warning")
         self.remove = button("Remove", self.clear)
         self.remove.hide()
-        self.rounds = combo([(1, "Up to one correction"), (2, "Up to two corrections"), (0, "Review only")])
+        self.rounds = combo([(0, "No second look"), (1, "Up to one correction"), (2, "Up to two corrections")])
+        choose(self.rounds, 1)
         self.rounds.setAccessibleName("Automatic correction limit")
+        self.builder = combo([(False, "Detailed body with fingers, fur, wings and expressions"), (True, "Free shapes, for things without a body, such as a walking teapot")])
+        self.builder.setAccessibleName("How the character is built")
         layout.addWidget(label("Character workshop", "heading"))
         layout.addWidget(self.name)
         layout.addWidget(self.prompt)
         layout.addWidget(row(button("Choose reference…", self.choose), self.remove, self.rounds))
+        layout.addWidget(self.builder)
         layout.addWidget(self.preview)
         layout.addWidget(label("Use an original design or a reference you may use. GLM receives this brief, the selected image "
-                               "and rendered views for each review. DeepSeek receives design text and geometry. "
+                               "and rendered views for each review. With free shapes, DeepSeek also receives design text and geometry. "
                                "Each request uses Sarvam credits. You choose which version to keep.", "soft"))
         layout.addWidget(self.problem)
         self.buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Cancel)
@@ -126,16 +131,25 @@ class Results(QDialog):
         self.picture.setPixmap(thumbnail(version.sheet, min(500, max(260, self.screen().availableGeometry().height()-230))))
         review = version.review
         verdict = "Review unavailable" if not review else "GLM approved" if review["approved"] else "GLM suggests changes"
-        plan = version.plan
-        self.info.setText(f"{verdict}\n{len(plan['bones'])} bones · {len(plan['forms'])} forms")
-        self.notes.setPlainText(f"{review['observation']}\n\n{review['correction']}" if review else "Inspect the views before applying.")
+        self.info.setText(f"{verdict}\n{in_short(version.source)}")
+        notes = f"{review['observation']}\n\n{review['correction']}" if review else "Inspect the views before applying."
+        if version.missing:
+            notes += "\n\nNo part can show this, so it is left out: " + "; ".join(m["asked"] for m in version.missing)
+        self.notes.setPlainText(notes)
 
 
-def with_character(project, actor_id, name, description, plan):
-    errors = formats.check_build(plan)
+def in_short(source):
+    if source["type"] == "build":
+        return f"{len(source['plan']['bones'])} bones · {len(source['plan']['forms'])} forms"
+    chosen = source["design"]
+    return " · ".join(word.replace("_", " ") for word in ((chosen["body"], chosen["hair"], chosen["outfit"], chosen["manner"]) if chosen["stance"] == "person" else (chosen["like"], chosen["stance"], chosen["covering"], chosen["manner"])))
+
+
+def with_character(project, actor_id, name, description, source):
+    errors = check_design(source.get("design")) if source["type"] == "design" else formats.check_build(source.get("plan"))
     if errors:
         raise ValueError(errors[0])
-    return with_source(project, actor_id, name, description, {"type": "build", "plan": plan})
+    return with_source(project, actor_id, name, description, source)
 
 
 def with_source(project, actor_id, name, description, source):
@@ -163,12 +177,12 @@ def start(page, actor=None):
     if dialog.exec() != QDialog.DialogCode.Accepted:
         return
     name, text = dialog.name.text().strip(), dialog.prompt.toPlainText().strip()
-    reference, corrections = dialog.reference, dialog.rounds.currentData()
+    reference, corrections, free = dialog.reference, dialog.rounds.currentData(), dialog.builder.currentData()
     style = project.get("style", formats.DEFAULT_STYLE)
     workshop = Workshop(app.blender())
 
     def work(tell):
-        return workshop.run(app.sarvam(), text, reference, style, corrections, lambda msg: tell(app.progress, msg))
+        return workshop.run(app.sarvam(), text, reference, style, corrections, lambda msg: tell(app.progress, msg), free)
 
     def done(answer):
         if app.store is not store or store.project is not project:
@@ -179,10 +193,10 @@ def start(page, actor=None):
             return
         version = versions[result.choices.currentIndex()]
         actor_id = actor["id"] if actor else None
-        store.apply(with_character(project, actor_id, name, text or version.description, version.plan))
+        store.apply(with_character(project, actor_id, name, text or version.description, version.source))
         store.name_folder()
         key = actor_id or store.project["characters"][-1]["id"]
-        page.missing.pop(key, None)
+        page.missing[key] = version.missing
         page.refresh()
         path = page.cards[key].picture_path()
         try:
@@ -223,7 +237,7 @@ def export_rig(card):
                 config.write_json(order, {**character, "style": style})
                 blender.run("--build", order, folder)
             else:
-                render_plan(blender, folder, character["source"]["plan"], style)
+                render_source(blender, folder, character["source"], style)
             save_file(target, (folder / "character.blend").read_bytes())
 
     card.app.run("Building the Blender rig", save, lambda _: card.app.say("Blender rig saved."), stop=blender.stop)

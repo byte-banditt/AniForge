@@ -30,6 +30,18 @@ def test_location_is_bounded_and_affects_cache(tmp_path):
             build({**PLACE, "layers": [{**PLACE["layers"][0], **change}]})
 
 
+def test_a_creature_stands_out_from_the_set():
+    glow = {**PLACE["layers"][0], "kind": "lantern", "colour": "#ff5a2a"}
+    place = {**PLACE, "layers": [*PLACE["layers"], glow, {**glow, "kind": "peak"}]}
+    assert director.stand_out(place, []) == place == director.stand_out(place, ["#888888"])  # nobody, or a grey one
+    new = director.stand_out(place, ["#8e1f2a"])  # a red dragon
+    assert not formats.check_setting(new) and new["sky"] == place["sky"] and new["layers"][:2] == place["layers"][:2]
+    for before, after in ((place["ground"], new["ground"]), (place["layers"][2]["colour"], new["layers"][2]["colour"])):
+        wide = [max(c) - min(c) for c in ([int(one[i:i + 2], 16) for i in (1, 3, 5)] for one in (before, after))]
+        assert wide[1] < .6 * wide[0]
+    assert director.stand_out(new, ["#3366cc"])["sky"] != new["sky"]
+
+
 def test_cast_uses_the_director_and_bounded_delivery():
     class Actor:
         voice = Flash()

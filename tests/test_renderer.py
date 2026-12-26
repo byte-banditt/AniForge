@@ -97,6 +97,24 @@ def test_a_stopped_render_goes_on_and_gives_the_same_pictures(film):
     assert [f.read_bytes() for f in pictures] == before
 
 
+def test_a_draft_with_older_moves_is_drawn_again_and_a_final_film_is_not(film):
+    job, _, _ = film.render()
+    pictures = film.frames(job["shots"][1])
+    done, kept = pictures[0].parent / "done.json", [f.read_bytes() for f in pictures]
+    done.write_text(json.dumps({"frames": 36}), encoding="utf-8")
+    pictures[3].write_bytes(b"an old pose")
+    _, reused, _ = film.render()
+    assert reused == {"shot_03": True, "shot_08": False} and [f.read_bytes() for f in film.frames(job["shots"][1])] == kept
+    final = build_job(film.place, film.job_folder, "final")
+    for shot, draft in zip(final["shots"], job["shots"]):
+        place = film.job_folder / "out/final" / f"{shot['id']}-{shot['key'][:10]}"
+        shutil.copytree(film.frames(draft)[0].parent, place)
+        (place / "done.json").write_text(json.dumps({"frames": shot["frames"]}), encoding="utf-8")
+    _, reused, _ = film.render("final")
+    shutil.rmtree(film.job_folder / "out/final")
+    assert reused == {"shot_03": True, "shot_08": True}
+
+
 def test_the_check_for_the_other_computer_finds_a_changed_picture(film, tmp_path):
     job, _, _ = film.render()
     made, other = film.job_folder / "out/preview", tmp_path / "other"
@@ -163,7 +181,7 @@ def test_every_style_draws_a_character_in_its_own_way(qt, tmp_path):
         draw("oil")
 
 
-@pytest.mark.parametrize("fighters", ["made", "imported"])
+@pytest.mark.parametrize("fighters", ["made", "imported", "woman", "boy", "walkers", "birds", "others"])
 def test_every_blow_touches_and_every_camera_move_and_effect_works(fighters):
     done = subprocess.run(command(BLENDER, HERE / "probe_shots.py", fighters), capture_output=True, text=True, timeout=150)
     assert "CHECKED 0 problems" in done.stdout, "\n".join(line for line in done.stdout.splitlines() if "PROBLEM" in line or "Error" in line)

@@ -8,6 +8,11 @@ import json
 import re
 from pathlib import Path
 
+try:
+    from .design import check_design
+except ImportError:  # inside Blender these files are not a package
+    from design import check_design
+
 FPS = 24
 MIN_SHOT, MAX_SHOT = 1.0, 8.0
 DEFAULT_MAX_SECONDS = None  # JSON null lets the story determine the running time.
@@ -293,6 +298,8 @@ def check_characters(characters):
             problems += [f"{where} {p}" for p in check_parts(source.get("parts"))]
         elif kind == "build":
             problems += [f"{where} {p}" for p in check_build(source.get("plan"))]
+        elif kind == "design":
+            problems += [f"{where} {p}" for p in check_design(source.get("design"))]
         elif kind == "vrm":
             name = source.get("file")
             if not isinstance(name, str) or not SAFE_FILE.fullmatch(name) or not name.lower().endswith(".vrm"):

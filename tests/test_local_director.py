@@ -310,7 +310,7 @@ def test_workshop_actor_in_low_memory_animatic(tmp_path, monkeypatch):
     if not exe.is_file():
         pytest.skip("Blender is not installed")
     review = start(tmp_path, "Blue waves at a bridge.")
-    project = workshop.with_character(formats.new_project(), None, "Blue", "Robot", robot())
+    project = workshop.with_character(formats.new_project(), None, "Blue", "Robot", {"type": "build", "plan": robot()})
     review.save_interview(dict(review.data["interview"], roles=project["characters"]))
     review.prepare()
     review.approve_plan()

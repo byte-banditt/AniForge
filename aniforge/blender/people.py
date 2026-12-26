@@ -11,6 +11,7 @@ import bpy
 import numpy as np
 from mathutils import Matrix, Quaternion, Vector
 
+import moves
 from look import STYLE, CLOTH_SHADE, INK, SKIN_SHADE, add_outline, flat, linear, mesh_object, move_points, tint, toon
 
 LEFT, FORWARD, UP = Vector((1, 0, 0)), Vector((0, -1, 0)), Vector((0, 0, 1))
@@ -37,8 +38,18 @@ def reach(start, target, first, second, pole):
     return start + way * along + out * math.sqrt(max(0, first * first - along * along)), start + way * far
 
 
+def framed(along, ahead):
+    """Three axes: along a limb, to where its knee points, and across."""
+    along = along.normalized()
+    ahead = ahead - along * ahead.dot(along)
+    ahead = ahead.normalized() if ahead.length > 1e-6 else along.orthogonal().normalized()
+    return Matrix((along, ahead, along.cross(ahead))).transposed()
+
+
 class Body:
     """Moves any skeleton with the standard VRM bone names. `rest` holds where each bone starts."""
+
+    moves, manner = moves, None  # how this kind of body moves, and its temperament
 
     def __init__(self, armature, roles, rest):
         self.rest = {name: Vector(at) for name, at in rest.items()}
@@ -100,7 +111,7 @@ class Body:
         def child(name, parent):
             places[name] = places[parent] + turns[parent] @ (rest[name] - rest[parent])
 
-        turns["hips"] = root @ turned(UP, pose["hip_yaw"]) @ turned(LEFT, pose["lean"] * .15)
+        turns["hips"] = root @ turned(UP, pose["hip_yaw"]) @ turned(FORWARD, -pose["hip_roll"]) @ turned(LEFT, pose["lean"] * .15)
         places["hips"] = origin + root @ (rest["hips"] - middle + toward(*pose["hips"]) * leg)
         turns["spine"] = root @ turned(LEFT, pose["lean"] * .55) @ turned(FORWARD, -pose["bend"] * .5) @ turned(UP, pose["hip_yaw"] + pose["twist"] * .5)
         child("spine", "hips")
@@ -110,7 +121,8 @@ class Body:
         turns["neck"] = turns["chest"].slerp(turns["head"], .5)
         child("neck", "chest")
         child("head", "neck")
-        for side, sign, hand, foot, toes in (("left", 1, "lh", "lf", "lt"), ("right", -1, "rh", "rf", "rt")):
+        for side, sign, hand, foot, toes, knee, out in (("left", 1, "lh", "lf", "lt", "lk", "ly"), ("right", -1, "rh", "rf", "rt", "rk", "ry")):
+            heading = root @ turned(UP, sign * (10 + pose[out]) + pose["hip_yaw"] * .6)
             for limb, upper, end, parent, scale in ((hand, f"{side}UpperArm", f"{side}Hand", "chest", self.arm), (foot, f"{side}UpperLeg", f"{side}Foot", "hips", leg)):
                 child(upper, parent)
                 lower = CHILDREN[upper]
@@ -119,7 +131,7 @@ class Body:
                 if parent == "chest":
                     target, pole = start + root @ offset, root @ toward(sign * .55, -.55, -1)
                 else:
-                    target, pole = origin + root @ (offset + UP * (self.ankle - leg)), root @ toward(sign * .18, 1, .15)
+                    target, pole = origin + root @ (offset + UP * (self.ankle - leg)), heading @ toward(pose[knee][0] * sign, *pose[knee][1:])
                 first, second = (rest[lower] - rest[upper]).length, (rest[end] - rest[lower]).length
                 if aim and aim[0] == limb and pose["aim"]:
                     target.z += (aim[1] - target.z) * pose["aim"]
@@ -131,11 +143,18 @@ class Body:
                 joint, tip = reach(start, target, first, second, pole)
                 carried = turns[parent]
                 for bone, begin, stop, nxt in ((upper, start, joint, lower), (lower, joint, tip, end)):
-                    was = carried @ (rest[nxt] - rest[bone]).normalized()
-                    carried = was.rotation_difference((stop - begin).normalized()) @ carried
+                    if parent == "hips":  # the knee is a hinge: thigh and shin both face the way it points
+                        carried = (framed(stop - begin, pole) @ framed(rest[nxt] - rest[bone], FORWARD).transposed()).to_quaternion()
+                    else:
+                        was = carried @ (rest[nxt] - rest[bone]).normalized()
+                        carried = was.rotation_difference((stop - begin).normalized()) @ carried
                     turns[bone], places[bone] = carried, begin
                 places[end] = tip
-                turns[end] = carried if parent == "chest" else root @ turned(UP, sign * 10 + pose["hip_yaw"] * .6) @ turned(LEFT, pose[toes])
+                turns[end] = carried
+                if parent == "hips":
+                    # On the ground the sole decides how the foot stands. In the air the foot belongs to the shin.
+                    free = min(1, max(0, (spot[2] - .03) / .22, abs(pose["pitch"]) / 40))
+                    turns[end] = (heading @ turned(LEFT, pose[toes])).slerp(carried @ turned(LEFT, pose[toes]), free * free * (3 - 2 * free))
         return turns, places
 
     def stand(self, pose, place, facing, aim=None):
@@ -150,6 +169,14 @@ class Body:
     def point(self, role, offset=(0, 0, 0)):
         """Where a bone is in the world. The offset turns with the bone."""
         return self.world @ (self.places[role] + self.turns[role] @ Vector(offset))
+
+    def tip(self, limb):
+        """The bone of the hand or foot that strikes, in the world."""
+        return self.point({"lh": "leftHand", "rh": "rightHand", "rf": "rightFoot"}[limb])
+
+    def elbow(self, limb):
+        """The joint before it."""
+        return self.point({"lh": "leftLowerArm", "rh": "rightLowerArm", "rf": "rightLowerLeg"}[limb])
 
     def apply(self):
         self.armature.matrix_world = self.world

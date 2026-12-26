@@ -87,3 +87,11 @@ def test_the_mix_never_clips_and_leaves_a_quiet_voice_alone():
     assert np.abs(sounds.mix_down(job, tone, [], REACTIONS)).max() <= sounds.CEILING + 1e-9
     dry = film(shot())
     assert np.allclose(sounds.mix_down(dry, tone * .5, [], REACTIONS), tone[:, None] * .5 * sounds.VOICE)
+
+
+def test_a_voice_may_be_one_frame_too_long_but_no_more():
+    voice, frame = np.ones(RATE), RATE / 24
+    assert sounds.trimmed(voice, RATE, frame) is voice
+    cut = sounds.trimmed(voice, RATE - 1000, frame)
+    assert len(cut) == RATE - 1000 and cut[-1] == 0 and cut[-1000] == 1 and voice.min() == 1
+    assert sounds.trimmed(voice, RATE - 3000, frame) is None

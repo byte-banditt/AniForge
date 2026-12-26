@@ -23,7 +23,7 @@ job/
 | `style` | One name from `styles` in `catalogue.json`: how the whole film is drawn. Without it: `cel` |
 | `setting` | Optional location plan with `layers` and optional `art`. Validate with `check_setting` |
 | `render` | The shot IDs to render in this run. Other shots are only listed for timing |
-| `characters[].source` | `{"type": "maker", "parts": {...}}`, `{"type": "build", "plan": {...}}` or `{"type": "vrm", "file": "characters/..."}` |
+| `characters[].source` | `{"type": "maker", "parts": {...}}`, `{"type": "design", "design": {...}}`, `{"type": "build", "plan": {...}}` or `{"type": "vrm", "file": "characters/..."}` |
 | `shots[].frames`, `first_frame` | Shot length, and its place in the film |
 | `shots[].visible` | Optional ordered actor IDs for this shot. Omission preserves the original cast and order |
 | `shots[].marks` | Position per actor with x, y, yaw and optional look target |
@@ -52,11 +52,13 @@ A maker can carry a local `portrait` fit with bounded facial proportions, a shir
 
 ### Constructed actors
 
+A `design` source contains every field of `design.py`: choices from fixed lists, numbers with limits, `wear`, `whiskers` and eight colours. `check_design` refuses anything missing, unknown or out of range. `like` must go with `stance`. `design_schema` is the same list as the answer format for a Sarvam model, and `settle` corrects small slips before the check. The file uses the standard library only, so the app and Blender share it. Both owners agreed to this type on 26 December 2026.
+
 A `build` source contains a `plan` with `bones` and `forms`, validated by `check_build`. Bone names are unique local IDs. The root has body motion, an empty parent, and exactly one descendant has head motion. Each later parent precedes its children. Pivots and geometry share centimetre rest coordinates with +Z up, -Y forward and +X toward the actor's left. The renderer fits this volume to the stage.
 
 Each form attaches to one bone. A second bone name in `mirror` reflects the geometry across X=0 with reversed winding. Box and ellipsoid points are centre and half-extents. Sweep points add two radii to each XYZ centre. A mesh carries XYZ vertices and zero-based triangles. Motion channels drive the joints. No executable text or file references belong in a plan. The source contributes to the normal shot cache key.
 
-The standalone `--build ORDER.json OUTPUT_FOLDER` command takes a character with a build or maker source and writes `front.png`, `side.png`, `back.png`, `angle.png` and `character.blend`. The app uses a fresh temporary directory and saves only the approved character and locally requested exports.
+The standalone `--build ORDER.json OUTPUT_FOLDER` command takes a character with a design, build or maker source and writes `front.png`, `side.png`, `back.png`, `angle.png` and `character.blend`. The app uses a fresh temporary directory and saves only the approved character and locally requested exports.
 
 ## What the Windows side delivers
 

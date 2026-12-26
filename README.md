@@ -43,14 +43,20 @@ If your system is set to show less motion, the app does not move by itself.
 
 **File > Open The Last Gate** opens our own film as an example. **File > Open recent** lists your films. They are saved automatically in `AniForge` in your home folder.
 
+## Characters from words
+
+Describe any person, animal, dragon, robot or spirit in **Characters**, with body, colours and temperament, and select **Make from the description**. A film written from an idea designs its whole cast by itself. One request to Sarvam picks a design from fixed lists, and the app sculpts, paints and rigs it on your computer. All of them know every move, so a wolf and a robot can fight.
+
+Change anything afterwards: every choice is a field below the picture, and undo works. Wishes that the lists cannot show, such as a sword, are named under the description.
+
 ## Character workshop
 
-1. In **Characters**, select **Build from text or image**. You can start from an empty project or replace one actor. Give the actor a name and write a description, choose a PNG, JPEG or WebP image, or do both.
+1. In **Characters**, select **Build from text or image…** for a new actor, or **Build with review…** on a card to replace one. You can start from an empty project or replace one actor. Give the actor a name and write a description, choose a PNG, JPEG or WebP image, or do both. **Detailed body** uses the same designs as above. **Free shapes** is for things without a body plan, such as a walking teapot, and the steps below describe it.
 2. Set the correction limit to zero, one or two. **Send and build** authorizes this run. GLM designs the anatomy, appearance and moving parts. DeepSeek specifies a skeleton, materials and geometry. Blender constructs and skins the model locally, then renders four views. GLM reviews each version and can request a new plan until it approves or the limit is reached.
 3. Compare versions and review notes. **Use this version** saves the plan. Cancel leaves the project alone. If a later revision fails, earlier complete renders remain available. A model verdict is advisory. Check the silhouette, joints and movement yourself.
 4. A new actor in an empty project gets a three-second wave shot. To write a film around it, switch to **Idea**, keep the workshop roles selected and describe the action. Only roles within the chosen cast size carry forward. **Save Blender rig** rebuilds an editable, posed .blend file locally. The file contains a rig, not a baked film. Edits in Blender do not sync back into the project.
 
-This workshop supports nonhuman silhouettes. It uses rigid skinning, up to 24 bones and 48 geometry instructions with optional mirrored copies. The model can specify individual vertices, triangles, curved sweeps, boxes and ellipsoids. Each actor still needs a body and a head. Single-image interpretation can miss depth, occluded details, clothing, joints and topology. Motion is adapted from the existing action set. A gesture may have no matching limb and detailed finger, leg contact and facial animation are limited. The regular maker and VRM imports remain available.
+Free shapes use rigid skinning, up to 24 bones and 48 geometry instructions with optional mirrored copies. The model can specify individual vertices, triangles, curved sweeps, boxes and ellipsoids. Each actor still needs a body and a head. Single-image interpretation can miss depth, occluded details, clothing, joints and topology. Motion is adapted from the existing action set. A gesture may have no matching limb and detailed finger, leg contact and facial animation are limited. The regular maker and VRM imports remain available.
 
 ## Recurring casts and episodes
 

@@ -132,6 +132,19 @@ def _limit(sound):
     return sound * np.interp(np.arange(len(sound)), (np.arange(blocks) + .5) * size, gain)[:, None]
 
 
+def trimmed(voice, room, spare):
+    """The voice if it fits into the room, cut with a short fade if it is at most `spare` too long, else None."""
+    over = len(voice) - room
+    if over <= 0:
+        return voice
+    if over > spare:
+        return None
+    voice = voice[:room].copy()
+    fade = min(len(voice), round(.012 * RATE))
+    voice[len(voice) - fade:] *= np.linspace(1, 0, fade)
+    return voice
+
+
 def mix_windows(job):
     """Mix whole shots in batches. Keep two seconds of decay and one shot of lookahead."""
     shots = job["shots"]

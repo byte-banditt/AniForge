@@ -7,7 +7,7 @@ from ..shared import formats
 from ..shared.job import digest
 from .characters import default_parts
 
-RENDER_VERSION = 5
+RENDER_VERSION = 6
 FITTING = dict(orbit_flatness=.68, spring=1., coat_ease_mm=22)
 
 QUESTIONS = {
@@ -339,7 +339,7 @@ def designs(cast):
 def compile_cut(plan, past=()):
     """Only shot dependencies enter the renderer. No private library or interview in job.json."""
     project = dict(formats.new_project(plan["title"]), style=plan["style"], characters=deepcopy(plan["cast"]))
-    if not all((c.get("source") or {}).get("type") in ("maker", "build") for c in project["characters"]):
+    if not all((c.get("source") or {}).get("type") in ("maker", "build", "design") for c in project["characters"]):
         raise ValueError("Local director supports built rigs. Use Characters for imported models.")
     if not 1 <= len(project["characters"]) <= 16 or not plan["shots"]:
         raise ValueError("Use 1 to 16 actors and at least one shot.")
@@ -350,7 +350,7 @@ def compile_cut(plan, past=()):
         if person["source"]["type"]=="maker":
             person["source"]["parts"] = {**default_parts(), **person["source"]["parts"]}
     specs = designs(project["characters"])
-    workshop = {c["id"] for c in project["characters"] if c["source"]["type"] == "build"}
+    workshop = {c["id"] for c in project["characters"] if c["source"]["type"] != "maker"}
     for key, place in plan["places"].items():
         if not formats.is_id(key):
             raise ValueError("Use a short ID for each place.")

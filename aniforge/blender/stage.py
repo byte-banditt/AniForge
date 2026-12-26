@@ -449,6 +449,7 @@ def camera_plan(kind, people, focus, length, moment, directed=False):
     who = people[focus[0]]
     other = people[focus[1]] if len(focus) > 1 else next((p for name, p in people.items() if name != focus[0]), None)
     beside, size = Vector((0, -1, 0)), who.size
+    room = max(getattr(p, "room", 0) for p in people.values())  # above 0 for everything larger than a person
 
     def front(t, far, turn, height, fov, drop, follow=False):
         """Three quarters from the front, `far` metres from the face."""
@@ -457,6 +458,8 @@ def camera_plan(kind, people, focus, length, moment, directed=False):
         if directed and abs(who.ahead.y) > .01:
             way = (who.ahead * .52 + beside * .48).normalized()
         return at + way * far * size + Vector((0, 0, height)), at - Vector((0, 0, drop)), fov
+
+    more = room
 
     def wide(t, height, aim, room):
         """Everybody from head to foot, also when somebody walks in or flies away."""
@@ -468,7 +471,8 @@ def camera_plan(kind, people, focus, length, moment, directed=False):
             near = min(p.root(t).y for p in people.values())
             far = max(6.6, (broad + 1.6) * 1.45)
             return Vector((middle, near - far, 1.75)), Vector((middle, near, 1.02)), 40
-        return Vector((middle, -min(7.6, max(6.45 if directed else 3.6, (broad + room) * 1.42)), height)), Vector((middle, 0, aim)), 40
+        away = min(7.6, max(6.45 if directed else 3.6, (broad + room) * 1.42))
+        return Vector((middle, -min(9.5, away + 1.5 * more), height + .25 * more)), Vector((middle, 0, aim + .30 * more)), 40 + min(14, 5 * more)
 
     f = lambda t: t / length
     if kind == "wide_two":
@@ -489,7 +493,7 @@ def camera_plan(kind, people, focus, length, moment, directed=False):
         def track(t):
             gap = min(3.2, max(.9, abs(who.root(t).x - other.root(t).x))) if other else .6
             x = who.root(t).x + who.ahead.x * gap / 2
-            return Vector((x - .40 * who.ahead.x, -(2.25 + gap * .88), .48)), Vector((x, 0, 1.02)), 44
+            return Vector((x - .40 * who.ahead.x, -min(9.0, 2.25 + gap * .88 + 1.35 * more), .48 + .12 * more)), Vector((x, 0, 1.02 + .26 * more)), 44 + min(12, 4 * more)
         return track
     if kind == "push_in_slow":
         return lambda t: front(t, 1.55 - .55 * f(t), 32, .02, 36, .09 - .04 * f(t))
@@ -515,7 +519,7 @@ def camera_plan(kind, people, focus, length, moment, directed=False):
         def around(t):
             both = other and len(focus) > 1
             at = (who.still(t) + other.still(t)) / 2 if both else who.still(t)
-            a, far = math.radians(-115 + 50 * f(t)), 4.4 if both else 2.4
+            a, far = math.radians(-115 + 50 * f(t)), (4.4 if both else 2.4) + 1.4 * more
             return Vector((at.x + math.cos(a) * far, at.y + math.sin(a) * far, at.z * .9)), Vector((at.x, at.y, at.z * .72)), 40
         return around
     if len(focus) > 1:  # "fixed" on both

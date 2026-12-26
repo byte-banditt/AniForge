@@ -1,4 +1,4 @@
-"""Screen 2: make a character from parts, or import one."""
+"""Screen 2: make a character of any kind from words, change it by hand, or import one."""
 
 import shutil
 
@@ -8,11 +8,12 @@ from PySide6.QtMultimedia import QAudioOutput, QMediaPlayer
 from PySide6.QtWidgets import QCheckBox, QColorDialog, QFileDialog, QGridLayout, QHBoxLayout, QInputDialog, QLineEdit, QMessageBox, QVBoxLayout, QWidget
 
 from ..config import write_json
-from ..sarvam import director
+from ..sarvam import designer, director
 from ..shared.formats import CATALOGUE, DEFAULT_STYLE, LANGUAGES, chosen_take
 from ..shared.job import design_inputs, digest
 from ..voice.takes import audition, saved_voice, resolve_sample, make_take
 from . import vrm, workshop, portrait
+from .design_form import DesignForm
 from .scene import Poster, colour_of
 from .steps import without_look
 from .ui import Page, Panel, TextBox, button, choose, combo, form, label, offer, row, set_slider, slider
@@ -68,15 +69,16 @@ class Card(Panel):
         self.description = TextBox(76, "A young guard with short silver hair, red scarf, serious eyes.")
         self.description.setAccessibleName("Description of the character")
         self.description.left.connect(lambda: self.change(description=self.description.toPlainText().strip()))
-        self.choose = button("Use humanoid maker", self.ask)
+        self.make = button("Make from the description", self.create, main=True, tip="Any person, animal, dragon, robot or spirit. One request to Sarvam")
+        self.choose = button("Use humanoid maker", self.ask, tip="The simpler parts of the first version")
         self.load = button("Import...", self.import_file, tip="A character from a .vrm file whose licence allows your film")
         self.missing = label("", "soft")
-        self.build = button("Build from text or image…", lambda: workshop.start(page, self.character), main=True)
+        self.build = button("Build with review…", lambda: workshop.start(page, self.character), tip="From text or an image. Sarvam looks at the result and corrects it")
         self.export = button("Save Blender rig…", lambda: workshop.export_rig(self))
         self.redraw_row = row(self.redraw)
         self.add(self.redraw_row)
         self.box.addLayout(who)
-        self.add(label("Look", "heading"), self.description, row(self.build, self.export), button("Fit portrait locally…", lambda: portrait.choose_portrait(self)), row(self.choose, self.load), self.missing, label("Voice", "heading"))
+        self.add(label("Look", "heading"), self.description, row(self.make, self.build), row(self.load, self.export), row(self.choose, button("Fit portrait locally…", lambda: portrait.choose_portrait(self))), self.missing, label("Voice", "heading"))
         self.box.addLayout(speech)
 
         self.imported = label()
@@ -105,6 +107,8 @@ class Card(Panel):
             self.colours[name] = button("", lambda name=name: self.pick_colour(name))
             parts.addRow(item["label"], self.colours[name])
         self.add(self.maker)
+        self.form = DesignForm(lambda design: self.change(source={"type": "design", "design": design}))
+        self.add(self.form)
         self.box.addStretch(1)
 
     @property
@@ -180,6 +184,21 @@ class Card(Panel):
             return self.app.fail(error)
         self.app.store.apply(dict(project, characters=[updated if c["id"] == self.id else c for c in project["characters"]]))
         self.app.refresh()
+
+    def create(self):
+        """Words become a design, the design becomes a picture."""
+        text = self.description.toPlainText().strip()
+        if not text:
+            return self.app.fail("Describe the character first.")
+        self.change(description=text)
+
+        def done(answer):
+            self.page.missing[self.id] = answer["not_available"]
+            self.change(source={"type": "design", "design": answer["design"]})
+            self.app.refresh()
+            self.page.draw([self.id])
+
+        self.app.run("Designing the character", lambda tell: designer.design_character(self.app.sarvam(), text), done)
 
     def ask(self):
         text = self.description.toPlainText().strip()
@@ -282,10 +301,13 @@ class Card(Panel):
         lost = self.page.missing.get(self.id, [])
         self.missing.setText("You can go on. The app has no parts for this, so it is left out: " + "; ".join(m["asked"] + (f" (nearest: {m['nearest']})" if m["nearest"].lower() not in ("", "nothing", "none") else "") for m in lost) if lost else "")
         self.missing.setVisible(bool(lost))
-        self.export.setVisible(source.get("type") in ("build", "maker"))
+        self.export.setVisible(source.get("type") in ("build", "maker", "design"))
         self.imported.setVisible(source.get("type") == "vrm")
-        for part in (self.by_hand, self.maker):
-            part.setVisible(source.get("type") == "maker")
+        self.by_hand.setVisible(source.get("type") in ("maker", "design"))
+        self.maker.setVisible(source.get("type") == "maker")
+        self.form.setVisible(source.get("type") == "design")
+        if source.get("type") == "design":
+            self.form.show_design(source["design"])
         if source.get("type") == "vrm":
             self.imported.setText(f"Imported: {source.get('name') or source['file']}. Generating a new design replaces it.\n" + "\n".join(f"{k}: {v}" for k, v in source.get("licence", [])))
         parts = {**default_parts(), **source.get("parts", {})}
@@ -307,7 +329,7 @@ class Card(Panel):
         self.redraw.setText("Show the new look" if shown else "Draw a picture")
         self.redraw_row.setVisible(path is not None and shown != path)
         self.try_voice.setEnabled(not busy and any(line["who"] == self.id for line in self.app.store.project["lines"]))
-        for one in (self.choose, self.redraw, self.build, self.export):
+        for one in (self.make, self.choose, self.redraw, self.build, self.export):
             one.setEnabled(not busy)
 
     def older_picture(self):
@@ -321,7 +343,7 @@ class CharactersPage(Page):
     def __init__(self, app):
         super().__init__(app, "Characters")
         self.missing, self.cards = {}, {}
-        self.empty = label("Build a rigged character from a description or an image. Start with a three-second motion test, or write a script on Idea first.", "soft")
+        self.empty = label("Build a character of any kind from a description or an image: a person, a tiger, a dragon, a robot, a spirit. Start with a three-second motion test, or write a script on Idea first.", "soft")
         self.build = button("Build from text or image…", lambda: workshop.start(self), main=True)
         self.local = button("Add editable actor locally", self.add_local)
         self.outer.addWidget(row(self.build, self.local))
@@ -361,14 +383,14 @@ class CharactersPage(Page):
 
         def made(character_id, answer):
             self.missing[character_id] = answer["not_available"]
-            store.change_character(character_id, source={"type": "maker", "parts": answer["parts"]})
+            store.change_character(character_id, source={"type": "design", "design": answer["design"]})
             self.app.refresh()
 
         def work(tell):
             sarvam = self.app.sarvam()
             for character in todo:
                 tell(self.app.progress, f"Designing the look of {character['name']}")
-                tell(lambda pair: made(*pair), (character["id"], director.choose_parts(sarvam, character["description"])))
+                tell(lambda pair: made(*pair), (character["id"], designer.design_character(sarvam, character["description"])))
 
         self.app.run("Designing the look", work, lambda _: (self.app.refresh(), self.draw([c["id"] for c in todo])))
 

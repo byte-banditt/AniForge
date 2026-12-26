@@ -8,13 +8,12 @@ import bpy
 import numpy as np
 from mathutils import Matrix, Vector
 
-from look import flat, linear, mesh_object, STYLE, no_notes, render_path, set_impact, use_style
-from moves import ATTACKS, MOVES, Part, fight, freeze, sample, speak
+from look import flat, glow, linear, mesh_object, move_points, STYLE, no_notes, render_path, set_impact, use_style
+from moves import ATTACKS, MANNERS, MOVES, Part, fight, freeze
 from people import Person
 from stage import box, FPS, Effects, camera_plan, courtyard, location, look_from, shake
 
 GAP = 1.7  # metres between the two characters
-LIMBS = {"lh": "leftHand", "rh": "rightHand", "rf": "rightFoot"}
 # How far in front of the bone the surface is: of what gets hit, and of the fist or foot that hits it.
 DEPTH = {"head": .09, "chest": .12, "knee": .05, "guard": .02}
 TIP = {"lh": .07, "rh": .07, "rf": .06}
@@ -33,22 +32,29 @@ class Actor:
     """One character during one shot."""
 
     def __init__(self, person, side, base, length):
-        self.person, self.size = person, person.scale
-        self.place, self.ahead, self.facing = Vector((side * GAP / 2, 0, 0)), Vector((-side, 0, 0)), -90 * side
-        self.part = Part(base, person.leg * person.scale, length)
+        self.person, self.size = person, getattr(person, "face_size", person.scale)  # cameras measure with the face
+        self.room = getattr(person, "room", 0)  # how much more space than a person it needs
+        reach = max(0, getattr(person, "front", 0) - .15)  # a long body stands farther back, so the faces are as far apart as ever
+        self.place, self.ahead, self.facing = Vector((side * (GAP / 2 + reach), 0, 0)), Vector((-side, 0, 0)), -90 * side
+        self.part = Part(base, person.leg * person.scale, length, person.moves, person.manner)
         self.aims = []  # (from, to, limb, height) in body time
 
     def stand(self, body, pose=None):
         aim = next(((limb, height) for start, end, limb, height in self.aims if start <= body <= end), None)
+        self.person.clock = body
         self.person.stand(pose or self.part.at(body), self.place, self.facing, aim)
 
     def target(self, name):
+        """What a blow goes for, and how far in front of that point the surface is."""
+        if hasattr(self.person, "mark"):
+            return self.person.mark(name)
+        deep = DEPTH[name] * self.person.scale
         if name == "head":
-            return self.person.head_point()
+            return self.person.head_point(), deep
         if name == "guard":
             hands = [self.person.point(hand) for hand in ("leftHand", "rightHand")]
-            return max(hands, key=lambda hand: hand.dot(self.ahead))
-        return self.person.point({"chest": "chest", "knee": "leftLowerLeg"}[name])
+            return max(hands, key=lambda hand: hand.dot(self.ahead)), deep
+        return self.person.point({"chest": "chest", "knee": "leftLowerLeg"}[name]), deep
 
     def follow(self, times):
         heads, roots = [], []
@@ -152,7 +158,7 @@ class Studio:
         person, view = self.people[name], Vector((0, -3.75, 1.15))
         if getattr(person, "fit", None) and not self.scene.render.resolution_x == self.scene.render.resolution_y:
             return self.close_portrait(name, angle, 1)
-        pose = sample("idle", 0)
+        pose = person.moves.sample("idle", 0, person.manner)
         if STYLE["directed"]:
             pose.update(lh=(.66, .02, -.75), rh=(.66, .02, -.75), look=0, tilt=0, nod=0)
         person.stand(pose, (0, 0, 0), angle)
@@ -170,7 +176,7 @@ class Studio:
 
     def close_portrait(self, name, yaw=0, smile=0, blink=0, mouth=None, tilt=0):
         person = self.people[name]
-        pose = sample("idle", 0)
+        pose = person.moves.sample("idle", 0, person.manner)
         pose["look"] = yaw
         person.stand(pose, (0, 0, 0), 0)
         person.show(dict(face="smile_soft_eyes" if smile else "calm", strength=smile or 1,
@@ -192,8 +198,24 @@ def person(character, collection, folder, articulated=False):
     if character["source"]["type"] == "build":
         from constructed import Constructed
         return Constructed(character, collection)
+    if character["source"]["type"] == "design":
+        if character["source"]["design"]["stance"] == "person":
+            from detailed import Detailed
+            return Detailed(character, collection)
+        from creature import Creature
+        return Creature(character, collection)
     from imported import Imported
     return Imported(character, collection, folder)
+
+
+STREAKS, STEPS = 3, 12
+
+
+def swing_arc(where):
+    faces = [(o + i * 2, o + i * 2 + 1, o + i * 2 + 3, o + i * 2 + 2) for o in range(0, STREAKS * STEPS * 2, STEPS * 2) for i in range(STEPS - 1)]
+    trail = mesh_object("swing", np.zeros((STREAKS * STEPS * 2, 3)), faces, glow("swing", (.90, .95, 1, 1), 1.1), smooth=False, where=where)
+    trail.visible_shadow = False
+    return trail
 
 
 class Shot:
@@ -240,6 +262,7 @@ class Shot:
         self.fight = fight
         self.exchange = shot.get("exchange")
         self.cinematic = studio.cinematic
+        self.trail = swing_arc(self.where) if self.arcs else None
         self.letters = []
         if self.exchange:
             for number, colour in enumerate(("#fff4ce", "#86d9f9")):
@@ -336,31 +359,68 @@ class Shot:
 
     def _land(self, catalogue):
         """Moves each attacker forward so far that the blow really touches, and lets the other one react at that moment."""
-        self.stops, self.hits = [], []
+        self.stops, self.hits, self.arcs = [], [], []
         blows, _ = fight(self.shot, {name: move.get("reaction") for name, move in catalogue["moves"].items()})
         for blow in blows:
             action, moment, answer = blow["action"], blow["moment"], blow["answer"]
-            move, attacker, defender = MOVES[action["move"]], self.actors[action["who"]], self.actors[action["target"]]
+            attacker, defender = self.actors[action["who"]], self.actors[action["target"]]
+            move, tip = attacker.person.moves.MOVES[action["move"]], attacker.person.tip
             aimed = "guard" if answer == "block" and move["target"] != "knee" else move["target"]
-            defender.stand(moment, {**defender.part.at(moment), "side": 0} if answer != "dodge" else {**sample("guard", 0), "fwd": 0})
-            spot = defender.target(aimed)
-            limb, bone = move["limb"], LIMBS[move["limb"]]
+            defender.stand(moment, {**defender.part.at(moment), "side": 0} if answer != "dodge" else {**defender.part.sample("guard", 0), "fwd": 0})
+            spot, deep = defender.target(aimed)
+            limb = move["limb"]
+            blunt = TIP.get(limb, 0) * attacker.person.scale
             attacker.aims.append((action["start"], action["start"] + move["seconds"], limb, spot.z))
             attacker.stand(moment)
             act = next(a for a in attacker.part.acts if a["move"] == action["move"] and a["start"] == action["start"])
-            short = spot.z - attacker.person.point(bone).z
-            if short > .005:  # too small to reach that high, so the blow becomes a leap
-                act["rise"] = short / attacker.part.leg
+            short = spot.z - tip(limb).z
+            above = 0.0  # how far a creature in the air can come down to its target
+            if hasattr(attacker.person, "mark"):
+                above = max(0.0, attacker.part.at(moment)["up"]) + (.6 if attacker.person.stance in ("floating", "swimmer") else 0)
+            if short > .005 or above and short < -.005:  # too small to reach that high, so the blow becomes a leap
+                act["rise"] = max(short / attacker.part.leg, -above)
                 attacker.stand(moment)
-            gap = (spot - attacker.person.point(bone)).dot(attacker.ahead) - DEPTH[aimed] * defender.size - TIP[limb] * attacker.size
+            gap = (spot - tip(limb)).dot(attacker.ahead) - deep - blunt
             act["lunge"] = max(-.4, gap)
+            if hasattr(attacker.person, "mark") or hasattr(defender.person, "mark"):
+                attacker.stand(moment)
+                bodies = sum(getattr(one.person, "front", 0) for one in (attacker, defender)) + .5
+                act["back"] = max(0.0, bodies - (defender.person.world.translation - attacker.person.world.translation).dot(attacker.ahead))
+            if limb != "jaw":  # teeth leave no trace in the air
+                self.arcs.append((moment, blow["time"], attacker, limb))
             if not blow["hit"]:
                 continue
             self.stops.append((moment, move["stop"] / FPS))
             attacker.stand(moment)
-            self.hits.append((blow["time"], attacker.person.point(bone) + attacker.ahead * TIP[limb] * attacker.size))
+            self.hits.append((blow["time"], tip(limb) + attacker.ahead * blunt))
             if blow["reaction"]:
                 defender.part.add(blow["reaction"], moment)
+
+    def _arc(self, t, body):
+        """Behind a fast hand or foot the air shows its path for a few frames, as in drawn fights."""
+        points = np.zeros((STREAKS * STEPS * 2, 3))
+        for moment, seen, actor, limb in self.arcs:
+            if not (moment - .13 < body and t < seen + 3.5 / FPS):
+                continue
+            end, now = min(body, moment), (actor.person.turns, actor.person.places, actor.person.world)
+            path = []
+            for age in np.linspace(.15, 0, STEPS):
+                actor.stand(end - age)
+                path.append((actor.person.elbow(limb), actor.person.tip(limb)))
+            actor.person.turns, actor.person.places, actor.person.world = now
+            a, b = (np.array(side) for side in zip(*path))
+            fast = np.linalg.norm(b[-1] - b[0])
+            size_ = max(.5, np.linalg.norm(b[-1] - a[-1]) / .4)
+            fade = size_ * min(1, max(0, (fast - .25) / .35)) * max(0, 1 - max(0, t - seen) * FPS / 4)
+            grow = np.linspace(0, 1, STEPS)
+            rows = []
+            for reach, wide, late in ((1.10, .055, 0), (.92, .030, .15), (.74, .018, .35)):
+                middle = a + (b - a) * reach
+                size = wide * fade * np.clip((grow - late) / (1 - late), 0, 1) ** 1.6 * np.minimum(1, (1.02 - grow) * 9)
+                way = (b - a) / np.maximum(np.linalg.norm(b - a, axis=1, keepdims=True), 1e-6)
+                rows.append(np.stack([middle - way * size[:, None], middle + way * size[:, None]], 1))
+            points = np.concatenate(rows).reshape(-1, 3)
+        move_points(self.trail, points)
 
     def _face(self, name, actor, t, body):
         doing = actor.part.doing(body)
@@ -377,6 +437,9 @@ class Shot:
             face = {"wave": "smile_soft_eyes", "celebrate": "smile_soft_eyes", "sway": "smile_soft_eyes",
                     "bow": "low_brows_eyes_down", "wonder": "wide_eyes", "recoil": "wide_eyes",
                     "think": "narrow_eyes_small_mouth"}.get(doing["move"], face)
+        own = MANNERS[actor.person.manner or "steady"].get("face")
+        if own and face == "calm":  # nothing happens, so the temperament shows
+            face, strength = own
         face = self.expressions.get(name, face)
         gap = .5 if doing and doing["move"] in ATTACKS and not talking else .35 if face == "hurt" else 0
         return {"face": face, "strength": strength, "mouth": mouth, "blink": blink, "look": 0, "gap": gap}
@@ -393,11 +456,13 @@ class Shot:
             pose, face, doing = actor.part.at(body), self._face(name, actor, held, body), actor.part.doing(body)
             move = doing["move"] if doing else actor.part.base
             if actor is self.speaker and self.acting and move not in ATTACKS and "gait" not in MOVES[move] and not MOVES[move].get("gesture"):
-                pose = speak(pose, self.acting["body"], self.shot["strength"], min(1, sum(face["mouth"].values())))
+                pose = actor.person.moves.speak(pose, self.acting["body"], self.shot["strength"], min(1, sum(face["mouth"].values())))
             if MOVES[move].get("tremble") and body - doing["start"] > .35:
                 pose["side"] += MOVES[move]["tremble"] * (1 if number // 2 % 2 else -1)
             fast = fast or move == "run" or move in ATTACKS and body - doing["start"] < MOVES[move]["contact"] + .2
-            if MOVES[move].get("gesture") and move != "think":
+            if move == "think":
+                face["thinking"] = min(1, (body - doing["start"]) * 5)
+            elif MOVES[move].get("gesture"):
                 elapsed = body - doing["start"]
                 remaining = MOVES[move]["seconds"] - elapsed
                 face["open_hand"] = min(1, elapsed * 5, 1 if MOVES[move]["loop"] else max(0, remaining * 5))
@@ -414,6 +479,8 @@ class Shot:
             person.show(face, held, wind)
         if self.performance:
             self.performance.hands(number)
+        if self.trail:
+            self._arc(t, body)
         at, target, fov = self.look(t)
         roll = 0.
         if self.performance:
@@ -453,7 +520,7 @@ class Shot:
             weight = .68 if self.cinematic else 1
             actor.person.lines(min(.012, max(.0006, weight * LINE_WIDTH * 2 * math.tan(math.radians(fov) / 2) * away)) * STYLE["line"])
         who, since = self.glow
-        self.studio.scenery.hide_render = self.effects.show(t, (view, fov, wide), (who.person.point("spine"), 1.75 * who.size) if t >= since else None, 1.0 if fast else 0.0)
+        self.studio.scenery.hide_render = self.effects.show(t, (view, fov, wide), (who.person.point("spine"), getattr(who.person, "height", 1.75 * who.size)) if t >= since else None, 1.0 if fast else 0.0)
 
     def remove(self):
         set_impact(False)

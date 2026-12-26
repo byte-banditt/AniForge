@@ -17,8 +17,10 @@ sys.path.insert(0, str(HERE))
 sys.path.insert(0, str(HERE.parent / "shared"))
 sys.dont_write_bytecode = True
 
+from design import check_design  # noqa: E402
 from formats import check_setting, check_parts, check_build  # noqa: E402
 from film import make_film, pictures  # noqa: E402
+from moves import VERSION  # noqa: E402
 from shoot import Shot, Studio, featured  # noqa: E402
 
 
@@ -45,6 +47,8 @@ def read_job(folder):
             problems.extend(check_parts(character["source"]["parts"]))
         elif character["source"]["type"] == "build":
             problems.extend(check_build(character["source"].get("plan")))
+        elif character["source"]["type"] == "design":
+            problems.extend(check_design(character["source"].get("design")))
     if problems:
         raise ValueError("\n".join(problems))
     for shot in job["shots"]:  # these become names of folders
@@ -82,7 +86,7 @@ def render_frames(studio, shot, catalogue, place):
             performance.save(place)
     finally:
         scene.remove()
-    (place / "done.json").write_text(json.dumps({"frames": count}) + "\n", encoding="utf-8")
+    (place / "done.json").write_text(json.dumps({"frames": count, "moves": VERSION}) + "\n", encoding="utf-8")
 
 
 def render_still(studio, shot, catalogue, target):
@@ -100,6 +104,17 @@ def render_still(studio, shot, catalogue, target):
         save(studio, target)
     finally:
         scene.remove()
+
+
+def outdated(place):
+    """A draft drawn with older moves is drawn again. A final film keeps its pictures, because somebody has approved them."""
+    done = place / "done.json"
+    if not done.exists() or json.loads(done.read_text(encoding="utf-8")).get("moves") == VERSION:
+        return False
+    done.unlink()
+    for picture in place.glob("[0-9][0-9][0-9][0-9].png"):
+        picture.unlink()
+    return True
 
 
 def save(studio, target):
@@ -123,6 +138,8 @@ def render_job(folder):
             continue
         target = place[shot["id"]].with_suffix(".png") if still else place[shot["id"]]
         ready = target.exists() if still else (target / "done.json").exists()
+        if job["mode"] == "preview" and outdated(target):
+            ready = False
         if ready and not still and "direction_notes" in shot:
             count = shot["frames"]
             numbers = (1, count//2 + 1, count) if shot["board"] else range(1, count + 1)
@@ -160,6 +177,8 @@ def render_character(order, target):
         raise ValueError("Invalid location.")
     if character["source"]["type"] == "maker" and check_parts(character["source"]["parts"]):
         raise ValueError("Invalid design.")
+    if character["source"]["type"] == "design" and check_design(character["source"].get("design")):
+        raise ValueError("Invalid design.")
     studio = Studio({"setting": character.get("setting"), "mode": "final", "resolution": [720, 900], "fps": 24, "characters": [character], "style": character.get("style", "cel")}, order.resolve().parent)
     studio.portrait(character["id"])
     save(studio, target.resolve())
@@ -172,6 +191,9 @@ def build_views(order, folder):
     if maker:
         if check_parts(character["source"].get("parts")):
             raise ValueError("Invalid fitted character.")
+    elif character["source"].get("type") == "design":
+        if check_design(character["source"].get("design")):
+            raise ValueError("Invalid design.")
     elif character["source"].get("type") != "build" or check_build(character["source"].get("plan")):
         raise ValueError("Invalid character construction plan.")
     folder.mkdir(parents=True, exist_ok=True)

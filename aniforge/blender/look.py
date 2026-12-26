@@ -50,7 +50,7 @@ def use_style(name, scene, art=None):
         if "bounce" in STYLE:
             threshold = min(.7, max(.12, threshold + STYLE["lit"] - CEL["lit"]))
         STYLE.update(ink=linear(art["outline"]), rim=linear(art["rim"]), lit=threshold,
-                     colour=STYLE["colour"] * art["saturation"], bloom=0 if STYLE["dots"] else art["bloom"])
+                     colour=min(STYLE["colour"] * art["saturation"], max(1.4, STYLE["colour"])), bloom=0 if STYLE["dots"] else art["bloom"])
     else:
         STYLE.pop("rim", None)
     if any(STYLE[part] != CEL[part] for part in ("colour", "gain", "lift", "bloom", "dots")):
@@ -236,7 +236,7 @@ def _flat():
 
 
 def set_impact(on, invert=False):
-    for name in ("AniForge Toon", "AniForge Flat"):
+    for name in ("AniForge Toon", "AniForge Flat", "AniForge Detailed"):
         if name in bpy.data.node_groups:
             values = bpy.data.node_groups[name].nodes
             values["impact"].outputs[0].default_value, values["invert"].outputs[0].default_value = float(on), float(invert)

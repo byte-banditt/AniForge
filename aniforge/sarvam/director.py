@@ -3,6 +3,7 @@
 Models use catalogue IDs and bounded design parameters. Its answer is data: it is checked, and never run.
 """
 
+import colorsys
 import json
 import math
 import re
@@ -27,7 +28,7 @@ def _menu(group):
 
 
 LOCATION_RULES = """- setting: design a unique 3D place from the idea. Invent a specific location if unspecified. Compose 4 to 9 complementary layers. NEVER choose a stock location. Mix architecture, nature and distant landmarks. Set base=0 for trees and buildings. Reserve the area behind the face for negative space. Sky is the top of a gradient to horizon. Give the ground a surface and colour. All colours are #rrggbb. Sun is lighting angle in degrees. Ink and shade are line and shadow multipliers around 1.
-- art: choose a custom outline colour, rim light colour, shadow threshold, saturation multiplier, bloom and animation cadence. Hold 1 frame for fluid motion, 2 for traditional animation, 3 for stylised limited animation. Use glow only where appropriate. Design a coherent palette with contrast between actors and background.
+- art: choose a custom outline colour, rim light colour, shadow threshold, saturation multiplier, bloom and animation cadence. Hold 1 frame for fluid motion, 2 for traditional animation, 3 for stylised limited animation. Use glow only where appropriate. Design a coherent palette with contrast between actors and background: sky, horizon and the layers behind the actors differ clearly in hue or brightness from the main colour of every actor. A red dragon needs a dark blue, pale or ash grey place, even in a burning valley, where only a few layers glow.
 - Camera faces +Y from (0,-5,1.3), actors at the origin. In metres x centres a row left/right, depth is Y, base is elevation. Height and width are for EACH object, count spreads evenly across span. At depth 6 the visible area is roughly 8m wide, 4m high. Include low details behind the actors, layers near 5-8 and far 12-23. For sky discs and clouds use elevated base. Use one viaduct layer for a rooftop or city pedestrian bridge with handrails, poles and suspended cables, width 14 to 20, depth 4, base 0, height 5. Place varied towers at depths 10 to 22 behind it. Use platform for a train station with overhead wires, width 12 to 20, depth 5 to 8. Use beams, walls, columns, signs and arches to build structures freely. Use kind=profile to sculpt original silhouettes e.g. intricate spires, alcoves, a vessel, or a fantasy mushroom. Give profile 2 to 12 width fractions .01 to 1 equally spaced from bottom to top, e.g. [.4,.3,.35,1,.84,.05]. Other kinds use profile=[]. Keep important landmarks near x=+/-.19*(depth+5). For sea use a broad water layer. Include the requested landmarks and avoid unrelated clutter. Avoid hiding distant details behind solid walls."""
 
 WRITER_RULES = f"""You write original anime scenes for the screen in English. Respect the genre, setting and mood in the idea. Answer only in the given JSON format.
@@ -37,8 +38,8 @@ WRITER_RULES = f"""You write original anime scenes for the screen in English. Re
 - Give each character a distinct voice_brief in words: vocal age, texture, register, rhythm and accent as requested. Never imitate real people.
 - style is how the pictures are drawn. Follow requested art direction, otherwise pick the style that best expresses the story. Vary your palette and line weight with the genre.
 {chr(10).join(f"  - {name}: {style['label']}, {style['look']}" for name, style in CATALOGUE['styles'].items())}
-- characters: give each a fitting Indian first name. Never use names or designs from existing shows, games or films. description is how the character looks. It starts with "A man", "A woman", "A boy" or "A girl", then age, precise hair colour and silhouette, face and jaw shape, eye size and tilt, distinctive clothes and colours. Vary proportions and silhouettes across the cast.
-- If there is combat, they fight with bare hands. No weapons, neither in the lines nor in the looks, because the film cannot show them.
+- characters: give each a fitting Indian first name. Never use names or designs from existing shows, games or films. description is how the character looks. For people it starts with "A man", "A woman", "A boy" or "A girl", then age, precise hair colour and silhouette, face and jaw shape, eye size and tilt, distinctive clothes and colours. When the idea names an animal, a dragon, a robot, a spirit or any other being, it stays exactly that: start with what it is, for example "A dragon", then body, covering, colours, markings, horns, wings and tail. End every description with one sentence about temperament. Vary proportions and silhouettes across the cast.
+- If there is combat, people fight with bare hands, creatures with claws, teeth, wings and tails. No weapons, neither in the lines nor in the looks, because the film cannot show them.
 - lines: in the order they are spoken. who is the one-based character number in the supplied cast order. meaning is the spoken line in English.
 - Lines sound like real people under pressure: natural in the requested genre, at most 9 words. Never describe the action.
 - direction is how the line is spoken: {', '.join(CATALOGUE['directions'])}. Use several different ones, and let the scene build up.
@@ -54,6 +55,7 @@ Cameras:
 Effects:
 {_menu('effects')}
 
+- Animals, dragons, robots and other creatures use the same moves. For them attacks become claws, bites, kicks and tail or wing strikes, wave lifts a paw or a wing. power_up is a roar, with the wings spread wide if there are any. Use it when a creature roars, threatens or shows its size.
 - You get a list of places in the film, in story order. Fill each place with one shot.
 - opening shows the place and who is there, before anyone speaks. It lasts 2 to 3 seconds.
 - line_01 and so on are the shots in which that line is spoken. Give the speaker a gesture that tells us how they feel. Let the other actor react physically. Vary poses.
@@ -73,7 +75,7 @@ Send back the whole line and the whole shot with the change already made in them
 A change of feeling, such as angrier, quieter or sadder, changes the direction of the line and the strength. The words stay the same unless the user asks for other words."""
 
 
-def _ask(sarvam, name, schema, messages, build, max_tokens):
+def _ask(sarvam, name, schema, messages, build, max_tokens, picture=None):
     """`build` turns the answer into (result, problems). A wrong answer gets one more try, with the list of problems.
 
     An answer that was cut off says nothing about the plan, so it is simply asked for again, at most twice.
@@ -81,7 +83,7 @@ def _ask(sarvam, name, schema, messages, build, max_tokens):
     result, problems, wrong, cut_off = None, [], 0, 0
     while wrong < 2:
         try:
-            answer = sarvam.write(messages, name, schema, max_tokens)
+            answer = sarvam.write(messages, name, schema, max_tokens, **({"picture": picture} if picture else {}))
         except Unfinished:
             cut_off += 1
             if cut_off > 2:
@@ -247,7 +249,8 @@ def write_script(sarvam, idea, max_seconds=None, languages=("hi-IN", "mr-IN"), s
         {"role": "user", "content": f"Write {len(languages)} character(s) and {line_count}.\nThe idea:\n{idea}"}], build_story, story_tokens)
     characters, lines = story["characters"], story["lines"]
     if studio:
-        story["setting"] = redesign_location(sarvam, f"{idea}\nArt direction: {story['style']}. Story: {story['story']}")
+        looks = " ".join(f"{c['name']}: {c.get('description', '')}" for c in characters)
+        story["setting"] = redesign_location(sarvam, f"{idea}\nArt direction: {story['style']}. Story: {story['story']}\nThe actors, who are not part of the set but must stand out against it: {looks}")
 
     for person in characters:
         own = [line for line in lines if line["who"] == person["id"]]
@@ -302,6 +305,9 @@ def write_script(sarvam, idea, max_seconds=None, languages=("hi-IN", "mr-IN"), s
                 problems.append(f"{slot}: this shot needs an attack.")
             if "fight" in slot:
                 shots[-1]["actions"] = _answers(shots[-1]["actions"])
+            acting = min((a for a in shots[-1]["actions"] if a["move"] != "idle"), key=lambda a: a["start"], default=None)
+            if not line and acting and not acting["target"] and not shots[-1].get("focus_on"):
+                shots[-1]["focus_on"] = acting["who"]  # not somebody who only stands there
             before = shots[-2]["camera"] if number > 1 else None
             if "fight" in slot and (shots[-1]["camera"] not in FIGHT_CAMERAS or shots[-1]["camera"] == before):
                 shots[-1]["camera"] = next(camera for camera in FIGHT_CAMERAS if camera != before)
@@ -411,6 +417,29 @@ def redesign_location(sarvam, description):
     return _ask(sarvam, "location", formats.setting_schema(), [
         {"role": "system", "content": "Design a 3D anime set. Answer with the setting object only.\n" + LOCATION_RULES},
         {"role": "user", "content": description}], lambda plan: (plan, formats.check_setting(plan)), 2300)
+
+
+def stand_out(setting, colours):
+    """The set with its large surfaces turned to ash where they have the colour of a creature, which would vanish in front of them.
+
+    colours: the main colours of the creatures. Lamps, lava and stars keep theirs.
+    """
+    def tone(colour):
+        return colorsys.rgb_to_hsv(*(int(colour[i:i + 2], 16) / 255 for i in (1, 3, 5)))
+
+    bodies = [body for body in map(tone, colours) if body[1] > .35]
+
+    def ash(colour):
+        hue, strong, bright = tone(colour)
+        near = next((b for b in bodies if strong > .25 and min(abs(hue - b[0]), 1 - abs(hue - b[0])) < .085), None)
+        if near is None:
+            return colour
+        if abs(bright - near[2]) < .18:  # as bright as the creature too, so a step lighter or darker
+            bright = near[2] + (.18 if bright >= near[2] and near[2] < .8 else -.18)
+        return "#" + "".join(f"{round(255 * c):02x}" for c in colorsys.hsv_to_rgb(hue, strong * .35, max(.08, bright)))
+
+    return {**setting, **{part: ash(setting[part]) for part in ("sky", "horizon", "ground")},
+            "layers": [layer if layer["kind"] in ("lantern", "stars", "water") else {**layer, "colour": ash(layer["colour"])} for layer in setting["layers"]]}
 
 
 def apply_script(project, script, idea):

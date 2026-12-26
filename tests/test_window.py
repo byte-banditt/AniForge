@@ -20,9 +20,9 @@ from aniforge.app.scene import ART  # noqa: E402
 from aniforge.app.store import Store  # noqa: E402
 from aniforge.app.ui import choose  # noqa: E402
 from aniforge.app.window import SAMPLES, Window  # noqa: E402
-from aniforge.sarvam import director  # noqa: E402
+from aniforge.sarvam import designer, director  # noqa: E402
 from aniforge.sarvam.voices import Flash  # noqa: E402
-from aniforge.shared import formats  # noqa: E402
+from aniforge.shared import design, formats  # noqa: E402
 
 from test_app_logic import vrm_file  # noqa: E402
 
@@ -361,11 +361,10 @@ def test_switch_to_direct_account_billing_then_enter_a_rate(qt, window):
 
 def test_the_red_button_leads_from_an_idea_to_the_voices(qt, window, monkeypatch):
     film = json.loads((SAMPLES / "last_gate/project.json").read_text(encoding="utf-8"))
-    parts = film["characters"][0]["source"]["parts"]
     script = {"title": film["title"], "shots": film["shots"], "lines": [{**line, "take": None, "takes": []} for line in film["lines"]],
               "characters": [{**c, "description": "A guard", "source": None} for c in film["characters"]]}
     monkeypatch.setattr(director, "write_script", lambda *a, **kw: script)
-    monkeypatch.setattr(director, "choose_parts", lambda *a: {"parts": parts, "not_available": []})
+    monkeypatch.setattr(designer, "design_character", lambda *a: {"design": design.blank(stance="person", like="human", covering="skin"), "not_available": []})
     window.new_project()
     window.do_next()
     assert "Describe the scene" in window.message.text() and not window.worker.busy  # nothing written yet
@@ -606,6 +605,32 @@ def test_silent_script_keeps_manual_look_and_resets_on_new_project(qt, window, m
     assert config.settings()["studio_models"] is False and window._sarvam is None
 
 
+def test_words_become_a_creature_that_can_be_changed_by_hand(qt, window, monkeypatch):
+    window.show_page("Characters")
+    card = window.pages["Characters"].cards["tara"]
+    dragon = design.blank(like="dragon", covering="scales", wings="leather")
+    monkeypatch.setattr(designer, "design_character", lambda *a: {"design": dragon, "not_available": [{"asked": "a hat", "nearest": "horns"}]})
+    card.description.setPlainText("A shy dragon with a hat")
+    card.make.click()
+    wait(qt, window)
+    assert card.character["source"] == {"type": "design", "design": dragon} and card.missing.text().endswith("a hat (nearest: horns)")
+    assert card.character["description"] == "A shy dragon with a hat" and window.store.problems() == [] and window.store.build("preview")
+    fields, rows = card.form.fields, card.form.rows
+    assert not card.form.isHidden() and not rows.isRowVisible(fields["outfit"]) and rows.isRowVisible(fields["muzzle"])
+    choose(fields["manner"], "shy")
+    card.form.push()
+    card.form.sliders["size"].setValue(220)
+    choose(fields["stance"], "bird")  # the head of a dragon does not go with it, so the first bird is taken
+    card.form.push()
+    now = card.character["source"]["design"]
+    assert (now["manner"], now["size"], now["stance"], now["like"]) == ("shy", 2.2, "bird", "eagle") and window.store.problems() == []
+    choose(fields["stance"], "person")
+    card.form.push()
+    assert rows.isRowVisible(fields["outfit"]) and not rows.isRowVisible(fields["muzzle"])
+    window.undo_action.trigger()
+    assert card.character["source"]["design"]["stance"] == "bird"
+
+
 def test_workshop_preview_cancel_apply_and_undo(qt, window, monkeypatch, tmp_path):
     from PySide6.QtWidgets import QDialog, QFileDialog
     from PySide6.QtGui import QImage
@@ -618,7 +643,8 @@ def test_workshop_preview_cancel_apply_and_undo(qt, window, monkeypatch, tmp_pat
     image = QImage(64, 64, QImage.Format.Format_RGB32)
     image.fill(0x0099ee)
     image.save(str(source))
-    api = client(tmp_path, BRIEF, plan(), REVIEW, BRIEF, plan(), REVIEW)
+    dragon = design.blank(like="dragon", covering="scales")
+    api = client(tmp_path, BRIEF, plan(), REVIEW, {"wishes": [{"wish": "hat", "expressed_by": "nothing", "nearest": "horns"}], "design": dragon})
     window._sarvam = api
     monkeypatch.setattr(window, "has_blender", lambda: True)
     monkeypatch.setattr(window, "blender", Renderer)
@@ -627,12 +653,14 @@ def test_workshop_preview_cancel_apply_and_undo(qt, window, monkeypatch, tmp_pat
         dialog.name.setText("Blue")
         dialog.choose()
         assert dialog.reference
-        dialog.rounds.setCurrentIndex(2)
+        dialog.rounds.setCurrentIndex(0)
+        dialog.builder.setCurrentIndex(next(builders))
         return QDialog.DialogCode.Accepted
     monkeypatch.setattr(workshop.Brief, "exec", lambda _: QDialog.DialogCode.Rejected)
     page.build.click()
     assert not api._sdk.sent and not window.store.project["characters"]
     monkeypatch.setattr(workshop.Brief, "exec", fill)
+    builders = iter((1, 0))  # first free shapes, then a detailed body
     replies = iter((QDialog.DialogCode.Rejected, QDialog.DialogCode.Accepted))
     monkeypatch.setattr(workshop.Results, "exec", lambda _: next(replies))
     page.build.click()
