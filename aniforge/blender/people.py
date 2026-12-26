@@ -168,6 +168,7 @@ class Body:
     def restart(self):
         """Every shot starts with hair and cloth at rest, so a shot never depends on the one before it."""
         self.last, self.speed = None, Vector((0, 0, 0))
+        self.springs = {}
 
     def show(self, face, t, wind=.35):
         """Moves the body to where `stand` put it, then the face, then what hangs on the body."""
@@ -340,6 +341,7 @@ def hair_strand(root, way, fall, length, width, bend=0.0, rows=8):
 class Person(Body):
     def __init__(self, character, collection, articulated=False):
         self.articulated = articulated
+        self.fitting = character.get("fitting", {}) if STYLE.get("directed") else {}
         self.light = character.get("simplify", False)
         self.finish = STYLE.get("name") if "bounce" in STYLE and not self.light else None
         self.cinematic = character.get("cinematic", False) or "portrait" in character["source"]["parts"]
@@ -503,15 +505,44 @@ class Person(Body):
         points, faces = join(shapes) if self.articulated else melt(join(shapes), .0048)
         opened, _ = join(relaxed)
         self.fingers = []
+        self.hands, self.joints = {}, {}
         for side, shape in (("left", (points, faces)), ("right", mirrored((points, faces)))):
             glove = np.full(len(points), 1.0)
             hand = mesh_object(f"{self.id} {side} hand", *shape, self.skin, attributes={"cloth": -glove, "boot": -glove, "glove": glove}, where=self.where)
             self.dress(hand, {f"{side}Hand": 1.0})
             if not self.articulated:
                 continue
+            target = opened if side == "left" else opened * (-1, 1, 1)
+            if self.fitting:
+                self.hands[side] = hand
+                self.joints[side] = []
+                move_points(hand, target)
+                hand.shape_key_add(name="Open palm")
+                start = len(shapes[0][0])
+                for digit, (verts, _) in zip(("Index", "Middle", "Ring", "Little", "Thumb"), shapes[1:]):
+                    # Each joint carries the downstream rings. Add the next joint's
+                    # relative bend, so full closure reproduces the original fist.
+                    end = start + len(verts)
+                    rings = (shape[0][start:end] - target[start:end]).reshape(-1, 10, 3)
+                    previous = np.zeros((10, 3))
+                    keys = []
+                    first = 0
+                    for label, stop in zip(("Base", "Middle", "Tip"), (1, 3, 5) if digit != "Thumb" else (1, 2, 3)):
+                        delta = np.zeros_like(rings)
+                        delta[first:stop+1] = rings[first:stop+1] - previous
+                        delta[stop+1:] = rings[stop] - previous
+                        coords = target.copy()
+                        coords[start:end] += delta.reshape(-1, 3)
+                        key = hand.shape_key_add(name=f"{digit} {label}", from_mix=False)
+                        key.data.foreach_set("co", coords.astype("f").ravel())
+                        keys.append(key)
+                        previous, first = rings[stop], stop+1
+                    self.joints[side].append(keys)
+                    self.fingers.extend(keys)
+                    start = end
+                continue
             hand.shape_key_add(name="Fist")
             key = hand.shape_key_add(name="Open palm")
-            target = opened if side == "left" else opened * (-1, 1, 1)
             key.data.foreach_set("co", target.astype(np.float32).ravel())
             self.fingers.append(key)
 
@@ -599,7 +630,7 @@ class Person(Body):
             attributes["cloth"] = np.maximum(cloth, neck + .015 - points[:, 2])
         skin = mesh_object(f"{self.id} body", points, faces, self.skin, attributes=attributes, where=self.where)
         self.dress(skin, self.weights(points))
-        if o["skirt"]:
+        if o["skirt"] and not self.fitting.get("coat"):
             self._skirt(*o["skirt"])
 
     def _skirt(self, length, flare):
@@ -636,6 +667,11 @@ class Person(Body):
             elif self.finish:
                 jaw *= 1 + .22 * low ** 3
             front = y < 0
+            if self.fitting:
+                # Ease the orbital plane into the temple before ray casting the
+                # drawing. The profile and all eyelid layers share this surface.
+                mask = math.exp(-((z + .11) / .38) ** 4) * (1 - np.cos(angle)**6)
+                y = np.where(front, y - (ring + y) * mask * self.fitting["orbit_flatness"], y)
             x = x * .086 * self.fit.get("width", 1) * jaw * (1 - .06 * np.where(front, abs(y), 0))
             y = np.where(front, y * (.093 - .018 * low), y * (.108 - .060 * low ** .8)) - .012 * low
             z = z * .108 if z > 0 else z * (.118 if self.male else .112)
@@ -693,12 +729,20 @@ class Person(Body):
         self.face_slots = {name: i for i, (name, _) in enumerate(colours)}
         drawing = self._draw({"face": "calm", "strength": 1, "mouth": {}, "blink": 0, "look": 0})
         points, all_faces, slots, count = [], [], [], 0
+        self.eye_side = []
+        self.iris_indices = {1: [], -1: []}
         for name, flat_points, layer, kind in drawing:
             m = len(flat_points)
+            centre = flat_points[:, 0].mean()
+            sign = int(np.sign(centre)) if abs(centre) > .008*k else 0
+            self.eye_side.extend([sign] * m)
+            if name == "iris":
+                self.iris_indices[sign].extend(range(count, count+m))
             all_faces += [(count + i, count + i + 1, count + i + 1 + m // 2, count + i + m // 2) for i in range(m // 2 - 1)] if kind == "strip" else [tuple(range(count, count + m))]
             slots += [self.face_slots[name]] * (len(all_faces) - len(slots))
             points.append(self._lay(flat_points, layer if self.finish else 0))
             count += m
+        self.eye_side = np.asarray(self.eye_side)
         self.face = mesh_object(f"{self.id} drawing", np.concatenate(points) + self.head_centre, all_faces, [flat(f"{self.id} {name}", colour) for name, colour in colours], smooth=False, where=self.where)
         self.face.data.polygons.foreach_set("material_index", slots)
         self.face.visible_shadow = False
@@ -773,6 +817,13 @@ class Person(Body):
                 facet("iris", 0, -.035, .92, .91, 2.6)
                 facet("iris low", 0, -.36, .78, .55, 3)
                 facet("iris light", 0, -.59, .57, .29, 3.5)
+                if self.fitting:
+                    arc = np.linspace(-.64, .64, 20)
+                    edge = -.24 - .56 * np.sqrt(1 - arc**2)
+                    for layer, colour, lift in ((3.7, "reflection", 0), (3.8, "iris light", .065)):
+                        def band(d):
+                            return place(*inside(np.stack([cx + arc*rx*iris, cz + (edge+lift+d)*rz*iris], 1)).T)
+                        out.append((colour, strip(band(0), band(.052*(1-(arc/.64)**2))), layer, "strip"))
                 facet("iris", 0, -.14, .64, .48, 4)
                 facet("pupil", 0, .09, .44, .58, 4.5)
                 facet("reflection", .28 * sign, .46, .53, .10, 5)
@@ -1244,10 +1295,33 @@ class Person(Body):
     # --- every new pose ---
 
     def express(self, face):
-        for key in self.fingers:
-            key.value = face.get("open_hand", 0)
+        if self.joints:
+            for side, digits in self.joints.items():
+                curls = face.get(side + "_curl", [[1-face.get("open_hand", 0)]*3]*5)
+                for keys, values in zip(digits, curls):
+                    for key, value in zip(keys, values):
+                        key.value = value
+        else:
+            for key in self.fingers:
+                key.value = face.get("open_hand", 0)
         drawing = [self._lay(points, layer) for _, points, layer, _ in self._draw(face)]
         move_points(self.face, np.concatenate(drawing) + self.head_centre)
+
+    def spring(self, obj, target, t, frequency):
+        strength = self.fitting.get("spring", 0)
+        if not strength:
+            return target
+        previous, pos, speed = self.springs.get(obj, (t, target.copy(), np.zeros_like(target)))
+        dt = t - previous
+        if dt < 0 or dt > .25:
+            pos, speed = target.copy(), np.zeros_like(target)
+        elif dt > 0:
+            steps = math.ceil(dt * 120)
+            for _ in range(steps):
+                speed += ((target-pos)*frequency**2 - speed*1.45*frequency) * (dt/steps)
+                pos += speed * (dt/steps)
+        self.springs[obj] = (t, pos, speed)
+        return target + strength*(pos-target)
 
     def flow(self, t, facing, wind):
         """Hair, scarf and cape hang down, trail behind the movement and wave in the wind."""
@@ -1260,7 +1334,8 @@ class Person(Body):
             phase = self.hair_rest[:, 0] * 29 - self.hair_flex[:, 0] * 2.5
             breeze = np.stack([np.sin(4.2 * t + phase), np.cos(3.7 * t + phase), np.sin(5 * t + phase) * .3], 1)
             wave = wave + breeze * (.024 * wind)
-        move_points(self.hair_object, self.hair_rest + self.hair_flex * (np.array(back) + np.array(drop) * .05 + wave))
+        displacement = np.array(back) + np.array(drop) * .05 + wave
+        move_points(self.hair_object, self.hair_rest + self.hair_flex * self.spring(self.hair_object, displacement, t, 24))
         for cloth in [*self.tails, *([self.cape] if self.cape else [])]:
             self._hang(cloth, t, wind)
 
@@ -1284,4 +1359,7 @@ class Person(Body):
             way = Vector((0, 0, -1)) + behind * ((.10 if broad else .42) + wind * (.30 + .35 * swing) * (.5 + f)) + across * (.10 * math.sin(t * 2.7 - r * .5)) - self.speed * (.13 if broad else .30)
             at = at + way.normalized() * step
             at.z = max(at.z, .02)
+        if self.fitting:
+            points = np.asarray(points).reshape(rows, columns, 3)
+            points = (points[0] + self.spring(cloth["thing"], points-points[0], t, 18)).reshape(-1, 3)
         move_points(cloth["thing"], points)

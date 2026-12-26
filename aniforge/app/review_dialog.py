@@ -3,16 +3,32 @@ import json
 import sqlite3
 from copy import deepcopy
 
+import numpy as np
+
 from PySide6.QtCore import Qt, QUrl, QSize
-from PySide6.QtGui import QDesktopServices, QIcon
+from PySide6.QtGui import QDesktopServices, QIcon, QImage, QPixmap
 from PySide6.QtMultimedia import QMediaPlayer
 from PySide6.QtWidgets import (QCheckBox, QComboBox, QDialog, QInputDialog, QHBoxLayout, QListWidget, QListWidgetItem,
                                QMessageBox, QPlainTextEdit, QSlider, QSpinBox, QVBoxLayout, QWidget)
 
 from ..shared.formats import CATALOGUE
-from .direction import QUESTIONS, answer, continuity_notes, design_review, manual_reference, question, retime, timeline
+from .direction import RENDER_VERSION, QUESTIONS, answer, continuity_notes, design_review, manual_reference, question, retime, timeline
 from .scene import Theatre
+from .review import VIEWS, read
 from .ui import button, label, row
+
+
+def difference(before, after):
+    """Compare the unscaled RGB buffers. Ignore alpha and count each pixel once."""
+    if before.isNull() or after.isNull() or before.size() != after.size():
+        raise ValueError("Matched views need two readable images of the same size.")
+    def rgb(image):
+        image = image.convertToFormat(QImage.Format.Format_RGBA8888)
+        return np.frombuffer(image.constBits(), np.uint8).reshape(image.height(), image.width(), 4)[:,:,:3].astype(np.int16)
+    delta = np.abs(rgb(after)-rgb(before)).astype(np.uint8)
+    changed = int(np.count_nonzero(delta.max(axis=2) >= 8))
+    diff = QImage(delta.data, after.width(), after.height(), delta.strides[0], QImage.Format.Format_RGB888).copy()
+    return diff, changed
 
 
 class DirectorDialog(QDialog):
@@ -69,6 +85,9 @@ class DirectorDialog(QDialog):
             self.interview(content)
         elif "board" not in data:
             self.plan(content)
+        elif data["board"].get("renderer") != RENDER_VERSION:
+            self.plan(content)
+            self.info.setText("Character rendering changed. Review the plan and rebuild boards. Your previous film stays available.")
         else:
             self.cut(content)
         if "last_final" in data:
@@ -183,6 +202,10 @@ class DirectorDialog(QDialog):
         content.addWidget(summary)
         content.addWidget(label("Save changes before approving. Local applies to one shot. Events are proposed until separately approved. Check the inferred designs and missing details.", "soft"))
         self.editor(content,plan)
+        cast = QComboBox()
+        cast.setAccessibleName("Actor to inspect")
+        cast.addItems([c["name"] for c in plan["cast"]])
+        content.addWidget(row(cast, self.action("Inspect actor and compare revisions",lambda:self.inspect(cast.currentIndex()))))
         def commit(mode):
             result = json.loads(self.edit.toPlainText())
             if not isinstance(result,dict) or not all(k in result for k in plan):
@@ -211,6 +234,67 @@ class DirectorDialog(QDialog):
         content.addWidget(row(self.action("Revisit answers",restart),self.action("Save revision",lambda: commit("save")),
                               self.action("Review permanent events",lambda: commit("history")),
                               self.action("Approve plan and build boards",lambda: commit("approve"),True)))
+
+    def inspect(self, index):
+        draft = json.loads(self.edit.toPlainText())
+        if draft["cast"][index]["id"] != self.review.data["plan"]["cast"][index]["id"]:
+            raise ValueError("Save the new cast order before comparing.")
+        blender = self.app.blender()
+        self.busy = True
+        self.body.setEnabled(False)
+        self.stop.show()
+        self.info.setText("Building local A-pose and matched face views. Your plan stays in the editor.")
+        def restore():
+            self.busy = False
+            self.body.setEnabled(True)
+            self.stop.hide()
+            self.info.setText("Fittings are local previews. Save your edits before approval.")
+        def done(result):
+            restore()
+            self.show_fitting(*result)
+        if not self.app.run("Inspect actor",lambda tell:self.review.inspect_actor(blender,draft,index),
+                            done,restore,blender.stop):
+            restore()
+
+    def show_fitting(self, folder, others):
+        dialog = QDialog(self)
+        dialog.setWindowTitle("Actor fitting")
+        layout = QVBoxLayout(dialog)
+        view, previous = QComboBox(), QComboBox()
+        view.setAccessibleName("Fixed view")
+        previous.setAccessibleName("Compare with revision")
+        view.addItems(["Front","Right","Back","Left","Three-quarter","Face","Turn 45°","Profile 80°"])
+        previous.addItems([p.name[:10] for p in others] or ["First fitting"])
+        previous.setEnabled(bool(others))
+        layout.addWidget(row(view,label("Compare with"),previous,self.action("Open files",lambda:self.open_file(folder))))
+        pictures = [label("") for _ in range(3 if others else 1)]
+        layout.addWidget(row(*pictures))
+        note = label("")
+        layout.addWidget(note)
+        def display():
+            file = VIEWS[view.currentIndex()]+".png"
+            current = QImage(str(folder/file))
+            images = [current]
+            message = "Current fitting "+folder.name[:10]+". Edit the cast and inspect again to compare."
+            if others:
+                prior = QImage(str(others[previous.currentIndex()]/file))
+                try:
+                    diff, count = difference(prior,current)
+                except ValueError as error:
+                    note.setText(str(error))
+                    for picture in pictures:
+                        picture.clear()
+                    return
+                images = [prior,current,diff]
+                message = f"Previous  ·  Current {folder.name[:10]}  ·  Absolute difference. {count:,} pixels changed by ≥8/255 in any RGB channel."
+            for picture,image in zip(pictures,images):
+                size = min(600,(self.screen().availableGeometry().width()-130)//len(pictures))
+                picture.setPixmap(QPixmap.fromImage(image).scaledToWidth(size,Qt.TransformationMode.SmoothTransformation))
+            note.setText(message)
+        view.currentIndexChanged.connect(display)
+        previous.currentIndexChanged.connect(display)
+        display()
+        dialog.exec()
 
     def render(self, final=False, proposal=None):
         blender = self.app.blender()
@@ -320,6 +404,30 @@ class DirectorDialog(QDialog):
             camera.setCurrentText(s["camera"])
             self.edit.setPlainText(json.dumps({k:v for k,v in s.items() if k not in ("frames","camera")},ensure_ascii=False,indent=2))
             seek(start)
+        def checks():
+            index = panels.currentRow()
+            path = review.root/"job"/"out"/"preview"/proof["shots"][index]/"checks.json"
+            if not path.is_file():
+                raise ValueError("Revise the plan and rebuild the boards for geometry checks.")
+            report = read(path)
+            text = ["Projected iris widths in board pixels before occlusion. Hand distances are in millimetres."]
+            names = {c["id"]:c["name"] for c in plan["cast"]}
+            for entry in report.get("projected",[]):
+                text.append(f"Frame {entry['frame']} · {names[entry['actor']]} · iris {entry['iris_px']}")
+            for entry in report["contact"]:
+                if "overlap_faces" in entry:
+                    problem = "Overlap" if entry["overlap_faces"] else "Clear"
+                    text.append(f"Frame {entry['frame']} · {problem} · nearest hand vertex to {entry['target']} {entry['nearest_mm']} mm")
+                else:
+                    text.append(str(entry))
+            dialog = QDialog(self)
+            dialog.setWindowTitle("Geometry checks · "+entries[index][2]["id"])
+            notes = QPlainTextEdit()
+            notes.setReadOnly(True)
+            notes.setPlainText("\n".join(text))
+            QVBoxLayout(dialog).addWidget(notes)
+            dialog.resize(650,460)
+            dialog.exec()
         def edited():
             for button in controls[2:]:
                 button.setEnabled(False)
@@ -357,7 +465,7 @@ class DirectorDialog(QDialog):
                 review.approve_plan()
                 self.refresh()
             controls += [self.action("Revise plan",back),self.action("Approve assets for reuse",save_assets)]
-            if not data.get("plan_ok"):
+            if not review.plan_approved():
                 controls.append(self.action("Approve revised plan",reapprove,True))
             elif data.get("cut_ok"):
                 controls.append(self.action("Produce 1080p",lambda:self.render(True),True))
@@ -374,7 +482,7 @@ class DirectorDialog(QDialog):
                 store = review.sequel(prompt.strip())
                 self.reject()
                 self.app.open_store(lambda:store)
-        bottom = [self.action("Open cuts and editable takes",lambda:self.open_file(review.root))]
+        bottom = [self.action("Geometry checks",checks),self.action("Open cuts and editable takes",lambda:self.open_file(review.root))]
         if data.get("cut_ok") and not pending:
             bottom.append(self.action("Start next episode",next_episode))
         content.addWidget(row(*bottom))

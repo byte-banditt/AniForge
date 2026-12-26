@@ -126,7 +126,7 @@ def render_job(folder):
         if ready and not still and "direction_notes" in shot:
             count = shot["frames"]
             numbers = (1, count//2 + 1, count) if shot["board"] else range(1, count + 1)
-            ready = (target / "take.blend").is_file() and all((target / f"{i:04d}.png").is_file() for i in numbers)
+            ready = (target / "take.blend").is_file() and (target / "checks.json").is_file() and all((target / f"{i:04d}.png").is_file() for i in numbers)
         if not ready:
             cast = {c["id"]: c for c in job["characters"]}
             visible = shot.get("visible", list(cast))
@@ -175,11 +175,23 @@ def build_views(order, folder):
     elif character["source"].get("type") != "build" or check_build(character["source"].get("plan")):
         raise ValueError("Invalid character construction plan.")
     folder.mkdir(parents=True, exist_ok=True)
-    studio = Studio({"mode": "still", "resolution": [600, 600], "fps": 24, "turntable": True,
+    fitting = character.get("director_wardrobe") if maker else None
+    shots = [dict(cinematic=True, actions=[], direction_notes=dict(wardrobe={character["id"]:fitting}))] if fitting else []
+    studio = Studio({"mode": "still", "resolution": [600, 600], "fps": 24, "turntable": True, "shots":shots,
                      "characters": [character], "style": character.get("style", "cel")}, folder)
-    for name, angle in (("front", 0), ("side", 90), ("back", 180), ("angle", 32)):
+    views = [("front", 0), ("side", 90), ("back", 180), ("angle", 32)]
+    if fitting:
+        from performance import wardrobe
+        wardrobe(studio.people[character["id"]], fitting)
+        views.append(("reverse", -90))
+    for name, angle in views:
         studio.portrait(character["id"], angle)
         save(studio, folder / f"{name}.png")
+    if fitting:
+        for name, angle in (("face",0),("turn",45),("profile",80)):
+            studio.close_portrait(character["id"],angle)
+            save(studio,folder / f"{name}.png")
+        studio.camera.data.dof.use_dof = False
     import bpy
     studio.portrait(character["id"], 0)
     studio.scene.render.filepath = "//renders/"

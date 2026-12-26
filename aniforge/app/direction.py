@@ -7,6 +7,9 @@ from ..shared import formats
 from ..shared.job import digest
 from .characters import default_parts
 
+RENDER_VERSION = 5
+FITTING = dict(orbit_flatness=.68, spring=1., coat_ease_mm=22)
+
 QUESTIONS = {
     "cast": ("Who is in the scene? Separate names with commas.", ["Rei", "Rei, Noor"]),
     "place": ("Where do we find them?", ["Bridge", "Forest", "City gate", "Theatre"]),
@@ -181,6 +184,8 @@ def plan(data, library=None):
                 shapes = parts.setdefault("sculpt", [])
                 shapes.extend(shape for shape in new["sculpt"] if shape not in shapes)
             person["description"] = design
+        if person["source"]["type"] == "maker":
+            person.setdefault("fitting", FITTING.copy())
         cast.append(dict(person, language=lang))
     style = data["style"] or match(prompt, {k: k for k in formats.CATALOGUE["styles"]},
                                    match(prompt, {"impact": "run|race|fight", "waterlight": "rain|water",
@@ -317,6 +322,14 @@ def designs(cast):
     for person in cast:
         description = person.get("description", "").lower()
         spec = dict(coat="raincoat" in description, jewel="brooch" in description)
+        if person["source"]["type"] == "maker":
+            fitting = person.get("fitting", {})
+            if not isinstance(fitting, dict) or fitting.keys() - FITTING.keys():
+                raise ValueError("Use orbit_flatness, spring and coat_ease_mm for fitting.")
+            spec.update({**FITTING, **fitting})
+            for field, lo, hi in (("coat_ease_mm", 10, 55), ("orbit_flatness", 0, .8), ("spring", 0, 1)):
+                if not formats.is_number(spec[field]) or not lo <= spec[field] <= hi:
+                    raise ValueError(f"Choose {field} between {lo} and {hi}.")
         if "wing" in description:
             spec["tests"] = wings(6 if re.search(r"\b(six|6)[ -]wing", description) else 0)
         result[person["id"]] = spec
@@ -376,8 +389,7 @@ def compile_cut(plan, past=()):
         for time, recipient in sorted(pins, reverse=True):
             if recipient in wardrobe:
                 wardrobe[recipient]["jewel"] = shot["story_time"] > time
-        version = 4 if shot["performance"] == "catch" else 3 if state["kind"] in ("canal","ridge") else 2
-        directions[shot["id"]] = dict(controls, prop=shot.get("prop"), world=state, wardrobe=wardrobe, version=version)
+        directions[shot["id"]] = dict(controls, prop=shot.get("prop"), world=state, wardrobe=wardrobe, version=RENDER_VERSION)
     total = sum(s["frames"] for s in plan["shots"])
     if plan["limit"] is not None and total > formats.FPS * plan["limit"]:
         raise ValueError(f"{total} frames exceed the limit. Split before {plan['shots'][len(plan['shots'])//2]['id']} or revise timing.")

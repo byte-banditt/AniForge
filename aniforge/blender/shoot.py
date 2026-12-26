@@ -130,7 +130,7 @@ class Studio:
             location(self.scenery, self.setting, wet=wet)
         else:
             courtyard(self.scenery)
-        articulated = bool(self.setting) or any(MOVES[a["move"]].get("gesture")
+        articulated = STYLE["directed"] or bool(self.setting) or any(MOVES[a["move"]].get("gesture")
                                                  for shot in job.get("shots", []) for a in shot["actions"])
         light = shot.get("detail") in ("light", "storyboard") and job["mode"] != "final"
         if light:
@@ -143,6 +143,8 @@ class Studio:
             key = character["id"]
             design = dict(character, cinematic=self.cinematic, eye_patch=shot.get("eye_patches", {}).get(key),
                           simplify=light and key not in important)
+            if STYLE["directed"]:
+                design["fitting"] = shot["direction_notes"]["wardrobe"][key]
             self.people[key] = person(design, scene.collection, folder, articulated)
 
     def portrait(self, name, angle=22):
@@ -150,7 +152,10 @@ class Studio:
         person, view = self.people[name], Vector((0, -3.75, 1.15))
         if getattr(person, "fit", None) and not self.scene.render.resolution_x == self.scene.render.resolution_y:
             return self.close_portrait(name, angle, 1)
-        person.stand(sample("idle", 0), (0, 0, 0), angle)
+        pose = sample("idle", 0)
+        if STYLE["directed"]:
+            pose.update(lh=(.66, .02, -.75), rh=(.66, .02, -.75), look=0, tilt=0, nod=0)
+        person.stand(pose, (0, 0, 0), angle)
         person.show({"face": "calm", "strength": 1, "mouth": {}, "blink": 0, "look": 0, "gap": 0}, 0)
         person.lines(.0035 * STYLE["line"])
         self.sun.rotation_euler = (math.radians(50), 0, math.radians(18))
@@ -383,6 +388,7 @@ class Shot:
         t, held = number / FPS, number // hold * hold / FPS
         body = freeze(held, self.stops)
         fast = self.effects.names & {"speed_lines"} and not self.shot["actions"]
+        performances = []
         for name, actor in self.actors.items():
             pose, face, doing = actor.part.at(body), self._face(name, actor, held, body), actor.part.doing(body)
             move = doing["move"] if doing else actor.part.base
@@ -403,7 +409,11 @@ class Shot:
             wind = .35
             if "bounce" in STYLE and self.effects.names & {"rain", "rain_slow"}:
                 wind += .52 * (.5 + .5 * math.sin(4 * held - 1))
-            actor.person.show(face, held, 1.1 if strong else wind)
+            performances.append((actor.person, face, 1.1 if strong else wind))
+        for person, face, wind in performances:
+            person.show(face, held, wind)
+        if self.performance:
+            self.performance.hands(number)
         at, target, fov = self.look(t)
         roll = 0.
         if self.performance:

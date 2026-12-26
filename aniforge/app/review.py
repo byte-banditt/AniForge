@@ -4,6 +4,8 @@ import json
 import shutil
 from contextlib import contextmanager
 from copy import deepcopy
+from pathlib import Path
+from tempfile import TemporaryDirectory
 from uuid import uuid4
 
 from PySide6.QtCore import QLockFile
@@ -12,9 +14,11 @@ from ..config import write_json
 from ..shared.formats import is_id
 from ..shared.job import available_mb, build_job, digest
 from .captions import draw_captions
-from .direction import changes, compile_cut, identity, plan
+from .direction import RENDER_VERSION, changes, compile_cut, designs, identity, plan
 from .series import database
 from .store import Store
+
+VIEWS = ("front", "side", "back", "reverse", "angle", "face", "turn", "profile")
 
 
 def read(path):
@@ -118,18 +122,45 @@ class Review:
             for key in ("plan_ok", "board", "cut_ok", "proposal"):
                 self.data.pop(key, None)
 
+    def inspect_actor(self, blender, draft, index):
+        """Build an isolated fitting from the editor without altering any approval."""
+        project, _ = compile_cut(draft, self.data["past"])
+        actor = project["characters"][index]
+        if actor["source"]["type"] != "maker":
+            raise ValueError("Use the Character Workshop for constructed actors.")
+        order = dict(id=actor["id"], source=actor["source"], style=project["style"],
+                     director_wardrobe=designs([actor])[actor["id"]])
+        parent = self.root / "fittings" / digest([RENDER_VERSION,actor["id"],project["style"]])
+        target = parent / digest(order)
+        with self.writing():
+            parent.mkdir(parents=True, exist_ok=True)
+            if not target.exists():
+                with TemporaryDirectory(dir=parent) as temp:
+                    folder = Path(temp) / "views"
+                    write_json(folder / "order.json", order)
+                    blender.run("--build", folder / "order.json", folder)
+                    if not all((folder / file).is_file() for file in ["character.blend", *(v+".png" for v in VIEWS)]):
+                        raise ValueError("Incomplete fitting. Try rendering the views again.")
+                    folder.rename(target)
+            older = sorted((p for p in parent.iterdir() if p != target and (p/"order.json").is_file()),
+                           key=lambda p:p.stat().st_mtime, reverse=True)
+        return target, older
+
     def check(self, approved=True):
         with database(self.home) as db:
             if latest(db,self.series)["revision"] != self.data["base"]:
                 raise ValueError("A newer world version exists. Restart the interview to refresh it.")
-        if approved and self.data.get("plan_ok") != digest(self.data["plan"]):
+        if approved and not self.plan_approved():
             raise ValueError("Approve the current production plan first.")
+
+    def plan_approved(self):
+        return self.data.get("plan_ok") == digest([RENDER_VERSION, self.data["plan"]])
 
     def approve_plan(self):
         with self.writing():
             self.check(False)
             compile_cut(self.data["plan"], self.data["past"])
-            self.data["plan_ok"] = digest(self.data["plan"])
+            self.data["plan_ok"] = digest([RENDER_VERSION, self.data["plan"]])
             write_json(self.root / "plans" / self.data["plan_ok"] / "plan.json", self.data)
 
     def record(self, assets=False):
@@ -142,7 +173,7 @@ class Review:
             plan = self.data["plan"]
             compile_cut(plan, state["past"])
             if assets:
-                if not self.data.get("board") or self.data.get("plan_ok") != digest(plan):
+                if not self.data.get("board") or not self.plan_approved():
                     raise ValueError("Inspect the current draft assets in the storyboard first.")
                 self.verify_board()
                 visible = {k for s in plan["shots"] for k in s["visible"]}
@@ -183,7 +214,7 @@ class Review:
 
     def verify_board(self):
         proof = self.data.get("board")
-        if (not proof or proof["key"] != digest([self.data["plan"], self.data["past"]])
+        if (not proof or proof["key"] != digest([RENDER_VERSION, self.data["plan"], self.data["past"]])
                 or movie_digest(self.media(proof)) != proof["movie"]):
             raise ValueError("Rebuild and review this storyboard and animatic.")
         job = read(self.media(proof).with_suffix(".json"))
@@ -216,7 +247,7 @@ class Review:
                 if not affected:
                     raise ValueError("Edit a shot before previewing.")
             project, notes = compile_cut(plan,self.data["past"])
-            key = digest([plan,self.data["past"]])
+            key = digest([RENDER_VERSION,plan,self.data["past"]])
             mode = "final" if final else "preview"
             folder = self.root / "job"
             write_json(self.root / "source" / "project.json", project)
@@ -239,7 +270,7 @@ class Review:
                 raise ValueError("The approved cut changed during rendering.")
             out = folder / "out" / mode
             movie = out / "film.mp4"
-            proof = dict(key=key, manifest=digest(job), movie=movie_digest(movie), frames=job["frames"],
+            proof = dict(key=key, renderer=RENDER_VERSION, manifest=digest(job), movie=movie_digest(movie), frames=job["frames"],
                          shots=[s["id"]+"-"+s["key"][:10] for s in job["shots"]])
             if not final:
                 proof["panels"] = self.panels(job)

@@ -364,3 +364,87 @@ def test_unlimited_cut_survives_reopen_and_retiming(tmp_path, monkeypatch):
     for limit in (-1, 0, True, float("inf"), "unlimited"):
         with pytest.raises(ValueError, match="positive"):
             compile_cut(dict(p, limit=limit))
+
+
+def test_director_fitting_versions_and_constraints(tmp_path, monkeypatch):
+    from aniforge.app import review
+    monkeypatch.setattr(review, "draw_captions", lambda *a: None)
+    r = start(tmp_path, "Mira turns in a raincoat.")
+    p = r.prepare()
+    actor = p["cast"][0]
+    def spec():
+        return compile_cut(p)[1]["s01"]["wardrobe"][actor["id"]]
+    assert spec()["coat"]
+    fitting = actor.pop("fitting")
+    assert spec()["coat_ease_mm"] == fitting["coat_ease_mm"]
+    for key, bad in (("spring", True), ("coat_ease_mm", 2), ("orbit_flatness", float("nan")), ("typo", 1)):
+        actor["fitting"] = {key:bad}
+        with pytest.raises(ValueError):
+            spec()
+    actor["fitting"] = dict(fitting, coat_ease_mm=38)
+    assert spec()["coat_ease_mm"] == 38
+    r.approve_plan()
+    r.render(Offline())
+    r.approve_cut()
+    monkeypatch.setattr(review,"RENDER_VERSION",review.RENDER_VERSION+1)
+    with pytest.raises(ValueError, match="plan"):
+        r.render(Offline(),True)
+    r.approve_plan()
+    with pytest.raises(ValueError, match="Rebuild"):
+        r.approve_cut()
+
+
+def test_inspect_unsaved_revision_without_approval(tmp_path):
+    from aniforge.app.review import VIEWS
+    from aniforge.app.review_dialog import difference
+    from PySide6.QtGui import QImage, QColor
+
+    class Views:
+        def run(self, flag, source, folder):
+            assert flag == "--build"
+            order = read(source)
+            assert "story" not in order and "name" not in order
+            image = QImage(3, 2, QImage.Format.Format_RGB32)
+            image.fill(QColor("black"))
+            image.setPixelColor(1, 0, QColor(order["director_wardrobe"]["coat_ease_mm"],0,0))
+            for view in VIEWS:
+                image.save(str(folder / (view + ".png")))
+            (folder / "character.blend").touch()
+
+    r = start(tmp_path,"Mira turns in a raincoat.")
+    p = r.prepare()
+    first, prior = r.inspect_actor(Views(),p,0)
+    assert not prior
+    p["cast"][0]["fitting"]["coat_ease_mm"] += 10
+    second, prior = r.inspect_actor(Views(),p,0)
+    assert prior == [first] and first != second
+    assert r.inspect_actor(None,p,0) == (second,prior)
+    diff, count = difference(QImage(str(first/"front.png")),QImage(str(second/"front.png")))
+    assert count == 1 and diff.pixelColor(1,0).red() == 10
+    with pytest.raises(ValueError):
+        difference(diff,QImage())
+    data = reopen(r).data
+    assert data["plan"] != p and "plan_ok" not in data and "board" not in data
+
+
+@pytest.mark.blender
+def test_contact_and_face_checks_in_real_boards(tmp_path):
+    from aniforge.config import settings
+    from aniforge.app.blender import Blender
+    exe = Path(settings()["blender"])
+    if not exe.is_file():
+        pytest.skip("Blender not installed")
+    r = start(tmp_path, "Mira catches Kai.")
+    data = deepcopy(r.data["interview"])
+    data.update(answers={"cast":"Mira, Kai", "design":"auburn red scarf; male black blue belt"})
+    r.save_interview(data)
+    p = r.prepare()
+    assert p["shots"][0]["performance"] == "catch"
+    r.approve_plan()
+    r.render(Blender(exe))
+    folder = r.root/"job"/"out"/"preview"/r.data["board"]["shots"][0]
+    checks = read(folder/"checks.json")
+    assert (folder/"take.blend").is_file()
+    assert len(checks["projected"]) == 2*p["shots"][0]["frames"]
+    assert not any(x["overlap_faces"] for x in checks["contact"])
+    assert max(x["nearest_mm"] for x in checks["contact"][-5:]) < 2
